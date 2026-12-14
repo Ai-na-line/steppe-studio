@@ -278,7 +278,8 @@ SCRIPT_PROMPT = """Ты — сценарист канала: {angle}
 Ниже исследование чужого ролика. НЕ пересказывай его: сделай ОРИГИНАЛЬНЫЙ сценарий
 со своим углом (степная перспектива, то, что упущено в gaps), опираясь на факты
 с confidence high/medium. Язык озвучки — английский.
-Длительность ~{minutes} мин. Сцены по 6-12 сек (одна сцена = один клип Flow).
+Длительность ~{minutes} мин. СТРОГО {n_scenes} сцен (±3): каждая сцена = один клип Flow длиной 6-12 сек,
+текст диктора на сцену — 15-30 слов (не больше!). Длинные мысли разбивай на несколько сцен с разными кадрами.
 Верни JSON:
 {{
  "title": "кликабельное, но честное название (EN)",
@@ -328,7 +329,7 @@ async def run_script(pid: str, minutes: int):
     try:
         set_status(pid, "script", "running", "Пишу сценарий…")
         prompt = SCRIPT_PROMPT.format(
-            angle=CHANNEL_ANGLE, minutes=minutes,
+            angle=CHANNEL_ANGLE, minutes=minutes, n_scenes=max(6, round(minutes * 60 / 10)),
             research=json.dumps(p.get("summary", {}), ensure_ascii=False, indent=1),
         )
         script = json.loads(await gemini([{"text": prompt}]))
