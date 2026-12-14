@@ -27,6 +27,9 @@ DATA.mkdir(parents=True, exist_ok=True)
 YT_KEY = os.getenv("YOUTUBE_API_KEY", "")
 GEMINI_KEY = os.getenv("GEMINI_API_KEY", "")
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
+# Запасные модели: если основная перегружена (503) или недоступна (404), пробуем по очереди
+GEMINI_FALLBACKS = [m.strip() for m in os.getenv(
+    "GEMINI_FALLBACK_MODELS", "gemini-flash-latest,gemini-3.5-flash").split(",") if m.strip()]
 IMAGE_MODEL = os.getenv("IMAGE_MODEL", "gemini-3.1-flash-image")  # Nano Banana 2
 VEO_MODEL = os.getenv("VEO_MODEL", "veo-3.1-fast-generate-preview")
 VEO_RESOLUTION = os.getenv("VEO_RESOLUTION", "720p")
@@ -139,22 +142,26 @@ async def post_retry(url: str, body: dict, timeout: int, headers: dict | None = 
 
 async def gemini(parts: list, json_mode=True, timeout=300) -> str:
     if not GEMINI_KEY:
-        raise RuntimeError("Не задан GEMINI_API_KEY в .env")
-    url = (
-        f"https://generativelanguage.googleapis.com/v1beta/models/"
-        f"{GEMINI_MODEL}:generateContent?key={GEMINI_KEY}"
-    )
+        raise RuntimeError("Не задан GEMINI_API_KEY")
     body = {"contents": [{"parts": parts}]}
     if json_mode:
         body["generationConfig"] = {"responseMimeType": "application/json"}
-    r = await post_retry(url, body, timeout)
-    if r.status_code != 200:
-        raise RuntimeError(f"Gemini {r.status_code}: {r.text[:400]}")
-    data = r.json()
-    try:
-        return "".join(p.get("text", "") for p in data["candidates"][0]["content"]["parts"])
-    except (KeyError, IndexError):
-        raise RuntimeError(f"Пустой ответ Gemini: {str(data)[:400]}")
+    errors = []
+    for i, model in enumerate([GEMINI_MODEL] + [m for m in GEMINI_FALLBACKS if m != GEMINI_MODEL]):
+        url = (f"https://generativelanguage.googleapis.com/v1beta/models/"
+               f"{model}:generateContent?key={GEMINI_KEY}")
+        r = await post_retry(url, body, timeout, tries=4 if i == 0 else 2)
+        if r.status_code == 200:
+            data = r.json()
+            try:
+                return "".join(p.get("text", "") for p in data["candidates"][0]["content"]["parts"])
+            except (KeyError, IndexError):
+                raise RuntimeError(f"Пустой ответ Gemini ({model}): {str(data)[:400]}")
+        errors.append(f"{model}: {r.status_code}")
+        if r.status_code not in RETRY_CODES and r.status_code != 404:
+            raise RuntimeError(f"Gemini {model} {r.status_code}: {r.text[:400]}")
+    raise RuntimeError("Все модели Gemini сейчас недоступны/перегружены (" + "; ".join(errors) +
+                       "). Попробуйте через несколько минут.")
 
 
 async def nano_banana(prompt: str, ref_png: bytes | None = None) -> bytes:
