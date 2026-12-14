@@ -26,7 +26,7 @@ DATA.mkdir(parents=True, exist_ok=True)
 
 YT_KEY = os.getenv("YOUTUBE_API_KEY", "")
 GEMINI_KEY = os.getenv("GEMINI_API_KEY", "")
-GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
 IMAGE_MODEL = os.getenv("IMAGE_MODEL", "gemini-3.1-flash-image")  # Nano Banana 2
 VEO_MODEL = os.getenv("VEO_MODEL", "veo-3.1-fast-generate-preview")
 VEO_RESOLUTION = os.getenv("VEO_RESOLUTION", "720p")
