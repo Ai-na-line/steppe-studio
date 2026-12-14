@@ -1,3 +1,5 @@
+# Работает и через Portainer (Stacks → Repository), и командой `docker compose up -d --build`.
+# Значения ${...} берутся из переменных стека в Portainer или из файла .env рядом.
 services:
   steppe-studio:
     build: .
@@ -5,6 +7,19 @@ services:
     restart: unless-stopped
     ports:
       - "8080:8080"
-    env_file: .env
+    environment:
+      - YOUTUBE_API_KEY=${YOUTUBE_API_KEY:-}
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - GEMINI_MODEL=${GEMINI_MODEL:-gemini-2.5-flash}
+      - IMAGE_MODEL=${IMAGE_MODEL:-gemini-3.1-flash-image}
+      - VEO_MODEL=${VEO_MODEL:-veo-3.1-fast-generate-preview}
+      - VEO_RESOLUTION=${VEO_RESOLUTION:-720p}
+      - VEO_PRICE_PER_SEC=${VEO_PRICE_PER_SEC:-0.10}
+      - CHANNEL_ANGLE=${CHANNEL_ANGLE:-Steppe Chronicles — history of the Great Steppe from the nomads' point of view}
+      - ADMIN_USER=${ADMIN_USER:-admin}
+      - ADMIN_PASS=${ADMIN_PASS:-}
     volumes:
-      - ./data:/data
+      - steppe_data:/data
+
+volumes:
+  steppe_data:
