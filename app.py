@@ -431,7 +431,7 @@ async def run_images(pid: str, only: int | None = None, force: bool = False):
                    f"{have}/{len(scenes)} кадров")
     except Exception as e:
         set_status(pid, "images", "error", str(e))
-        log(pid, f"Ошибка Nano Banana: {e}")
+        log(pid, f"Ошибка кадров ({IMAGE_PROVIDER}): {e}")
 
 
 async def run_veo(pid: str, nums: list[int]):
