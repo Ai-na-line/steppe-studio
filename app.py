@@ -49,6 +49,37 @@ VOICES = {
 STAGES = ["search", "summary", "script", "images", "scenes", "voice", "montage"]
 
 app = FastAPI(title="Steppe Studio")
+
+ADMIN_USER = os.getenv("ADMIN_USER", "admin")
+ADMIN_PASS = os.getenv("ADMIN_PASS", "")
+
+
+@app.middleware("http")
+async def basic_auth(request, call_next):
+    """Пароль на всю панель, включая файлы. Без ADMIN_PASS — открыто (только для локальной сети)."""
+    if ADMIN_PASS and request.url.path != "/healthz":
+        import base64
+        import secrets
+        from fastapi.responses import Response
+        h = request.headers.get("authorization", "")
+        ok = False
+        if h.startswith("Basic "):
+            try:
+                u, _, pw = base64.b64decode(h[6:]).decode().partition(":")
+                ok = secrets.compare_digest(u, ADMIN_USER) and secrets.compare_digest(pw, ADMIN_PASS)
+            except Exception:
+                ok = False
+        if not ok:
+            return Response("Нужен пароль", status_code=401,
+                            headers={"WWW-Authenticate": 'Basic realm="Steppe Studio"'})
+    return await call_next(request)
+
+
+@app.get("/healthz")
+def healthz():
+    return {"ok": True}
+
+
 app.mount("/files", StaticFiles(directory=str(DATA)), name="files")
 
 
