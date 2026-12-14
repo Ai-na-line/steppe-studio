@@ -121,6 +121,22 @@ def log(pid, text):
 
 
 # ---------- внешние API ----------
+RETRY_CODES = {429, 500, 502, 503, 504}
+
+
+async def post_retry(url: str, body: dict, timeout: int, headers: dict | None = None, tries: int = 5):
+    """POST с повторами при перегрузке Google (429/5xx): ждём 5, 10, 20, 40 сек."""
+    delay = 5
+    for attempt in range(tries):
+        async with httpx.AsyncClient(timeout=timeout) as c:
+            r = await c.post(url, json=body, headers=headers or {})
+        if r.status_code not in RETRY_CODES or attempt == tries - 1:
+            return r
+        await asyncio.sleep(delay)
+        delay *= 2
+    return r
+
+
 async def gemini(parts: list, json_mode=True, timeout=300) -> str:
     if not GEMINI_KEY:
         raise RuntimeError("Не задан GEMINI_API_KEY в .env")
@@ -131,8 +147,7 @@ async def gemini(parts: list, json_mode=True, timeout=300) -> str:
     body = {"contents": [{"parts": parts}]}
     if json_mode:
         body["generationConfig"] = {"responseMimeType": "application/json"}
-    async with httpx.AsyncClient(timeout=timeout) as c:
-        r = await c.post(url, json=body)
+    r = await post_retry(url, body, timeout)
     if r.status_code != 200:
         raise RuntimeError(f"Gemini {r.status_code}: {r.text[:400]}")
     data = r.json()
@@ -158,8 +173,7 @@ async def nano_banana(prompt: str, ref_png: bytes | None = None) -> bytes:
     body = {"contents": [{"parts": parts}],
             "generationConfig": {"responseModalities": ["IMAGE"],
                                  "imageConfig": {"aspectRatio": "16:9"}}}
-    async with httpx.AsyncClient(timeout=180) as c:
-        r = await c.post(url, json=body)
+    r = await post_retry(url, body, 180)
     if r.status_code != 200:
         raise RuntimeError(f"Nano Banana {r.status_code}: {r.text[:400]}")
     for cand in r.json().get("candidates", []):
