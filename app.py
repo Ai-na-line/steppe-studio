@@ -87,7 +87,10 @@ async def basic_auth(request, call_next):
 
 @app.get("/healthz")
 def healthz():
-    return {"ok": True}
+    # только «задано / не задано», сами ключи не показываются
+    return {"ok": True, "image_provider": IMAGE_PROVIDER, "hermes_key_set": bool(HERMES_API_KEY),
+            "hermes_key_len": len(HERMES_API_KEY), "gemini_key_set": bool(GEMINI_KEY),
+            "youtube_key_set": bool(YT_KEY), "studio_url": STUDIO_URL, "hermes_url": HERMES_URL}
 
 
 app.mount("/files", StaticFiles(directory=str(DATA)), name="files")
