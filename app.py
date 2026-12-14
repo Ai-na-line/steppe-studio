@@ -30,6 +30,13 @@ GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
 # Запасные модели: если основная перегружена (503) или недоступна (404), пробуем по очереди
 GEMINI_FALLBACKS = [m.strip() for m in os.getenv(
     "GEMINI_FALLBACK_MODELS", "gemini-flash-latest,gemini-3.5-flash").split(",") if m.strip()]
+# Кадры: "nano_banana" (Gemini API, платно) или "hermes" (Hermes на Asustor → подписка ChatGPT)
+IMAGE_PROVIDER = os.getenv("IMAGE_PROVIDER", "nano_banana").strip().lower()
+HERMES_URL = os.getenv("HERMES_URL", "http://192.168.10.241:8642").rstrip("/")
+HERMES_API_KEY = os.getenv("HERMES_API_KEY", "")
+HERMES_MODEL = os.getenv("HERMES_MODEL", "hermes-agent")
+# Адрес Steppe Studio, по которому Hermes отправит готовую картинку
+STUDIO_URL = os.getenv("STUDIO_URL", "http://192.168.10.241:8081").rstrip("/")
 IMAGE_MODEL = os.getenv("IMAGE_MODEL", "gemini-3.1-flash-image")  # Nano Banana 2
 VEO_MODEL = os.getenv("VEO_MODEL", "veo-3.1-fast-generate-preview")
 VEO_RESOLUTION = os.getenv("VEO_RESOLUTION", "720p")
@@ -60,7 +67,7 @@ ADMIN_PASS = os.getenv("ADMIN_PASS", "")
 @app.middleware("http")
 async def basic_auth(request, call_next):
     """Пароль на всю панель, включая файлы. Без ADMIN_PASS — открыто (только для локальной сети)."""
-    if ADMIN_PASS and request.url.path != "/healthz":
+    if ADMIN_PASS and request.url.path != "/healthz" and not request.url.path.startswith("/api/inbox/"):
         import base64
         import secrets
         from fastapi.responses import Response
@@ -225,6 +232,56 @@ async def veo_animate(image_png: bytes, prompt: str, on_wait=None) -> bytes:
     raise RuntimeError("Veo: превышено время ожидания")
 
 
+INBOX: dict[str, asyncio.Future] = {}
+
+HERMES_IMAGE_PROMPT = """Generate ONE image with your image generation tool.
+Image description: {prompt}
+Requirements: wide landscape format (16:9 or the widest available, e.g. 1536x1024), no text, no captions, no watermark.
+
+After the image file is created, upload it with your terminal tool using exactly this command
+(replace IMAGE_PATH with the real path of the generated file):
+curl -s -F "file=@IMAGE_PATH" {upload_url}
+
+Reply with one line: UPLOADED if the command printed {{"ok":true}}, otherwise ERROR and the reason."""
+
+
+async def hermes_image(prompt: str, timeout: int = 900) -> bytes:
+    """Картинка через Hermes (подписка ChatGPT/Codex). Hermes сам заливает файл в /api/inbox/<token>."""
+    if not HERMES_API_KEY:
+        raise RuntimeError("Не задан HERMES_API_KEY (ключ API_SERVER_KEY от Hermes)")
+    token = uuid.uuid4().hex
+    fut = asyncio.get_running_loop().create_future()
+    INBOX[token] = fut
+    body = {"model": HERMES_MODEL, "stream": False, "messages": [{"role": "user", "content":
+            HERMES_IMAGE_PROMPT.format(prompt=prompt, upload_url=f"{STUDIO_URL}/api/inbox/{token}")}]}
+    try:
+        async with httpx.AsyncClient(timeout=timeout) as c:
+            req = asyncio.create_task(c.post(f"{HERMES_URL}/v1/chat/completions", json=body,
+                                             headers={"Authorization": f"Bearer {HERMES_API_KEY}"}))
+            done, _ = await asyncio.wait({req, fut}, timeout=timeout, return_when=asyncio.FIRST_COMPLETED)
+            if fut in done:
+                req.cancel()
+                return fut.result()
+            if req in done:
+                r = req.result()
+                if r.status_code != 200:
+                    raise RuntimeError(f"Hermes {r.status_code}: {r.text[:300]}")
+                try:  # ответ пришёл — дождёмся файла ещё немного
+                    return await asyncio.wait_for(fut, 30)
+                except asyncio.TimeoutError:
+                    txt = r.json().get("choices", [{}])[0].get("message", {}).get("content", "")
+                    raise RuntimeError(f"Hermes не прислал картинку. Ответ: {str(txt)[:300]}")
+            raise RuntimeError("Hermes: превышено время ожидания")
+    finally:
+        INBOX.pop(token, None)
+
+
+async def make_image(prompt: str, ref_png: bytes | None = None) -> bytes:
+    if IMAGE_PROVIDER == "hermes":
+        return await hermes_image(prompt)
+    return await nano_banana(prompt, ref_png)
+
+
 async def yt_search(query: str, n: int = 10) -> list:
     if not YT_KEY:
         raise RuntimeError("Не задан YOUTUBE_API_KEY в .env")
@@ -367,7 +424,7 @@ async def run_images(pid: str, only: int | None = None, force: bool = False):
             prompt = (f"{style}\n\nScene: {sc['image_prompt']}\n\n"
                       "Cinematic 16:9 film still, photorealistic, no text, no captions, no watermark.")
             ref = ref_path.read_bytes() if (n != 1 and ref_path.exists()) else None
-            out.write_bytes(await nano_banana(prompt, ref))
+            out.write_bytes(await make_image(prompt, ref))
             log(pid, f"Кадр {n} готов")
         have = len(list(imgdir.glob("*.png")))
         set_status(pid, "images", "done" if have >= len(scenes) else "waiting",
@@ -416,7 +473,7 @@ async def run_thumb(pid: str):
     s = p["script"]
     try:
         set_status(pid, "montage", "running", "Рисую превью…")
-        png = await nano_banana(THUMB_PROMPT.format(title=s.get("title", ""),
+        png = await make_image(THUMB_PROMPT.format(title=s.get("title", ""),
                                                     style=s.get("style_bible", "")[:500], side="right"))
         out = pdir(pid) / "output"
         out.mkdir(exist_ok=True)
@@ -580,11 +637,30 @@ def index():
     return (BASE / "templates" / "index.html").read_text("utf-8")
 
 
+@app.post("/api/inbox/{token}")
+async def inbox(token: str, file: UploadFile = File(...)):
+    fut = INBOX.get(token)
+    if not fut or fut.done():
+        raise HTTPException(404, "unknown token")
+    data = await file.read()
+    if len(data) < 1000 or not (data[:8] == b"\x89PNG\r\n\x1a\n" or data[:3] == b"\xff\xd8\xff" or data[8:12] == b"WEBP"):
+        raise HTTPException(400, "not an image")
+    if data[:3] == b"\xff\xd8\xff" or data[8:12] == b"WEBP":  # приводим к PNG
+        import io, subprocess as sp
+        r = sp.run(["ffmpeg", "-v", "error", "-i", "pipe:0", "-f", "image2", "-vcodec", "png", "pipe:1"],
+                   input=data, capture_output=True)
+        if r.returncode == 0 and r.stdout:
+            data = r.stdout
+    fut.set_result(data)
+    return {"ok": True}
+
+
 @app.get("/api/config")
 def config():
     return {"voices": {k: v[0] for k, v in VOICES.items()},
             "keys": {"youtube": bool(YT_KEY), "gemini": bool(GEMINI_KEY)},
-            "model": GEMINI_MODEL, "image_model": IMAGE_MODEL,
+            "model": GEMINI_MODEL, "image_model": IMAGE_MODEL if IMAGE_PROVIDER != "hermes" else "Hermes → подписка ChatGPT",
+            "image_provider": IMAGE_PROVIDER,
             "veo_model": VEO_MODEL, "veo_clip_usd": round(8 * VEO_PRICE_PER_SEC, 2)}
 
 
