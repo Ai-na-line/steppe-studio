@@ -62,6 +62,12 @@ header h1 b{color:var(--gold);font-weight:700}
 .chip{display:inline-block;padding:4px 11px;border-radius:8px;font:700 12px "Space Grotesk",Inter,sans-serif;color:#fff;background:#26333f}
 .chip.ok{background:#18a35a}.chip.re{background:var(--amb)}.chip.no{background:var(--red)}
 .hint{position:absolute;right:14px;bottom:12px;font-size:12px;color:#9fb0c0;background:rgba(10,14,24,.6);padding:4px 10px;border-radius:999px}
+.toast{position:absolute;z-index:200;right:14px;top:14px;width:min(240px,46%);padding:10px;border-radius:14px;background:rgba(10,14,24,.78);border:1px solid rgba(94,227,154,.5);backdrop-filter:blur(10px);color:#fff;opacity:0;transform:translateY(-10px) scale(.96);transition:.45s;pointer-events:none}
+.toast.show{opacity:1;transform:none}
+.toast .k{font:700 11px Inter,sans-serif;color:#5ee39a}
+.toast img,.toast video{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:8px;margin:6px 0}
+.toast b{font-size:13px}
+@media(max-width:600px){.toast{top:auto;bottom:44px}}
 .err{position:absolute;inset:0;display:grid;place-items:center;color:#9fb0c0;padding:24px;text-align:center}
 @media(max-width:600px){.tg:not(.on) .pl{font-size:0;gap:3px;padding:4px 6px}.tg:not(.on) .pl .sc{font-size:11px}.tg .pl small{display:none}.hud{padding:10px;grid-template-columns:minmax(0,1fr) 58px}.hud svg{width:58px;height:58px}.hud h2{font-size:18px}.tg .bub{font-size:12px}}
 .strip{display:grid;grid-template-columns:repeat(4,minmax(0,1fr)) minmax(0,1.6fr);gap:1px;background:var(--line);border:1px solid var(--line);border-radius:14px;overflow:hidden;margin-top:10px}
@@ -82,6 +88,7 @@ header h1 b{color:var(--gold);font-weight:700}
     <svg viewBox="0 0 80 80"><circle cx="40" cy="40" r="32" fill="none" stroke="#1d2a36" stroke-width="7"/><circle id="ring" cx="40" cy="40" r="32" fill="none" stroke="#f2b33d" stroke-width="7" stroke-linecap="round" stroke-dasharray="201" stroke-dashoffset="201" transform="rotate(-90 40 40)" style="transition:stroke-dashoffset .6s,stroke .4s"/><text id="hScore" x="40" y="47" text-anchor="middle" font-size="22" font-weight="700" fill="#fff" font-family="Space Grotesk,Inter,sans-serif">0</text></svg>
   </div>
   <div class="hint">потяните, чтобы вращать город</div>
+  <div class="toast" id="toast"><span class="k" id="toastK">новый результат</span><div id="toastM"></div><b id="toastT"></b></div>
 </section>
 <div class="strip">
   <div><span class="lbl">проектов</span><b id="sAll">0</b></div>
@@ -123,6 +130,41 @@ header h1 b{color:var(--gold);font-weight:700}
 .log{list-style:none;margin:8px 0 0;padding:0;max-height:320px;overflow:auto;font:13px/1.45 ui-monospace,Menlo,monospace}
 .log li{padding:5px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
 </style>
+<style>
+.work{margin-top:8px;padding:14px}
+.work .hd{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.work h2{margin:0;font-size:20px}
+.work .hd a{color:var(--gold);font-weight:600;font-size:14px}
+.wt{display:flex;gap:6px;margin:12px 0;overflow-x:auto}
+.wt button{flex:none;min-height:40px;padding:8px 14px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);font:600 14px Inter,sans-serif;cursor:pointer}
+.wt button.on{background:#0b0d0c;color:#fff;border-color:#0b0d0c}
+:root[data-theme=dark] .wt button.on{background:#f2f5f3;color:#0b0d0c}
+.scn{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}
+.sc{border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--card)}
+.sc .im{position:relative;aspect-ratio:16/9;background:light-dark(#eef1f0,#171c1a);display:grid;place-items:center;color:var(--mute);font-size:12px}
+.sc .im img,.sc .im video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.sc .n{position:absolute;left:8px;top:8px;background:rgba(10,14,24,.75);color:#fff;font:700 12px "Space Grotesk",Inter,sans-serif;padding:2px 8px;border-radius:6px;z-index:1}
+.sc .bd{display:flex;gap:4px;position:absolute;right:8px;top:8px;z-index:1}
+.sc .bd span{background:rgba(10,14,24,.75);color:#fff;font:600 11px Inter,sans-serif;padding:2px 7px;border-radius:6px}
+.sc .bd .y{background:#18a35a}
+.sc.new{box-shadow:0 0 0 3px #5ee39a;animation:pop .6s}
+@keyframes pop{from{transform:scale(.96)}}
+.sc p{margin:0;padding:8px 10px 10px;font-size:13px;line-height:1.4;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.box2{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px}
+.box2>div{border:1px solid var(--line);border-radius:12px;padding:12px}
+.box2 h3{margin:0 0 6px;font-size:15px}
+.box2 ul{margin:0;padding-left:18px;font-size:14px}
+.box2 li{margin:3px 0}
+.vids video,.vids img{width:100%;border-radius:10px;background:#000;display:block}
+.vids .lbl{margin:6px 0 12px}
+.none{color:var(--mute);font-size:14px;padding:16px 0}
+</style>
+<section class="card work">
+  <div class="hd"><h2 id="wT">Работа агентов</h2><a id="wOpen" href="/">открыть проект в студии →</a></div>
+  <div class="wt" id="wTabs"><button data-v="scenes" class="on">Сцены и кадры</button><button data-v="research">Сводка</button><button data-v="script">Сценарий</button><button data-v="video">Видео</button></div>
+  <div id="wBody"><div class="none">Загрузка…</div></div>
+</section>
+
 <div class="mid">
   <section class="card">
     <h2 id="evT">Этапы проекта</h2>
@@ -363,8 +405,39 @@ async function refresh(){
   if(ra<0&&runAgent>=0)setTimeout(()=>{if(runAgent<0)city.on(-1)},3000)}
  runAgent=ra;
  l.forEach(p=>prev[p.id]=p);firstLoad=false;
- try{const d=await getJ('/api/projects/'+focus.id);$('logT').textContent='Журнал: '+d.name;$('log').innerHTML=(d.log||[]).slice().reverse().map(x=>`<li>${esc(x)}</li>`).join('')||'<li class="empty">записей пока нет</li>'}catch(e){}
+ try{const d=await getJ('/api/projects/'+focus.id);$('logT').textContent='Журнал: '+d.name;$('log').innerHTML=(d.log||[]).slice().reverse().map(x=>`<li>${esc(x)}</li>`).join('')||'<li class="empty">записей пока нет</li>';work(d)}catch(e){console.error(e)}
 }
+/* ---------- work view ---------- */
+let wView='scenes',D=null,seen={};
+$('wTabs').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;wView=b.dataset.v;[...$('wTabs').children].forEach(x=>x.classList.toggle('on',x===b));draw(false)});
+const f=(d,p)=>`/files/${encodeURIComponent(d.id)}/${p}?t=${Math.floor(d.updated||0)}`;
+function toast(k,media,t){$('toastK').textContent=k;$('toastM').innerHTML=media;$('toastT').textContent=t;const e=$('toast');e.classList.add('show');clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove('show'),5200)}
+function work(d){const old=seen[d.id];D=d;
+ const img=new Set(d.images||[]),clip=new Set((d.clips||[]).map(x=>x.slice(0,3))),out=d.outputs||[];
+ const fresh=[];if(old){(d.images||[]).forEach(x=>{if(!old.images.has(x))fresh.push(x)});
+  const nc=[...clip].filter(x=>!old.clips.has(x));const no=out.filter(x=>!old.out.includes(x));
+  if(no.length)toast('видео готово',`<video src="${f(d,'output/'+no[0])}" muted autoplay loop playsinline></video>`,`${d.name} · ${no[0].replace('video_','').replace('.mp4','').toUpperCase()}`);
+  else if(nc.length)toast('новый клип',`<video src="${f(d,'clips/'+(d.clips||[]).find(x=>x.startsWith(nc[0])))}" muted autoplay loop playsinline></video>`,`Сцена ${+nc[0]}`);
+  else if(fresh.length)toast('новый кадр',`<img src="${f(d,'images/'+fresh[fresh.length-1])}" alt="">`,`Сцена ${parseInt(fresh[fresh.length-1])} · Художник`);
+  else if(d.has_thumb&&!old.thumb)toast('обложка готова',`<img src="${f(d,'output/thumbnail.png')}" alt="">`,'Обложка')}
+ seen[d.id]={images:img,clips:clip,out,thumb:d.has_thumb};
+ $('wT').textContent='Работа агентов: '+d.name;$('wOpen').href='/#p='+encodeURIComponent(d.id);
+ const key=wView+JSON.stringify([d.images,d.clips,d.outputs,d.has_thumb,!!d.summary,!!d.script,d.id]);
+ if(key!==draw.k||fresh.length){draw.k=key;draw(true,fresh)}}
+function draw(auto,fresh=[]){const d=D;if(!d)return;const B=$('wBody'),sc=d.script?.scenes||[];
+ if(wView==='scenes'){if(!sc.length){B.innerHTML='<div class="none">Сцен пока нет: их создаст Сценарист на этапе 3.</div>';return}
+  const im=new Set(d.images||[]),cl=d.clips||[];
+  B.innerHTML='<div class="scn">'+sc.map(s=>{const n=String(s.n).padStart(3,'0'),i=im.has(n+'.png'),c=cl.find(x=>x.startsWith(n));
+   return`<div class="sc ${fresh.includes(n+'.png')?'new':''}"><div class="im"><span class="n">${s.n}</span><span class="bd"><span class="${i?'y':''}">кадр</span><span class="${c?'y':''}">клип</span></span>${c&&/\.(mp4|webm|mov)$/i.test(c)?`<video src="${f(d,'clips/'+c)}" muted loop playsinline preload="metadata" poster="${i?f(d,'images/'+n+'.png'):''}" onmouseenter="this.play()" onmouseleave="this.pause()" onclick="this.paused?this.play():this.pause()"></video>`:i?`<img src="${f(d,'images/'+n+'.png')}" loading="lazy" alt="">`:'нет кадра'}</div><p>${esc(s.narration||'')}</p></div>`}).join('')+'</div>'}
+ else if(wView==='research'){const m=d.summary;if(!m){B.innerHTML='<div class="none">Сводки пока нет: её сделает Историк на этапе 2.</div>';return}
+  const L=(a,fn=x=>x)=>(a||[]).map(x=>`<li>${esc(fn(x))}</li>`).join('');
+  B.innerHTML=`<div class="box2"><div><h3>${esc(m.topic||'Тема')}</h3><p style="margin:0;font-size:14px">${esc(m.summary||'')}</p>${d.video?`<p class="lbl" style="margin-top:8px">Исходник: ${esc(d.video.title||d.video.url)}</p>`:''}</div>
+   <div><h3>Ключевые факты</h3><ul>${L(m.key_facts,x=>`${x.fact} (${x.date_or_place||''})`)}</ul></div><div><h3>Почему зашло</h3><ul>${L(m.why_it_works)}</ul></div><div><h3>Наш шанс сделать лучше</h3><ul>${L(m.gaps)}</ul></div></div>`}
+ else if(wView==='script'){const s=d.script;if(!s){B.innerHTML='<div class="none">Сценария пока нет: его напишет Сценарист на этапе 3.</div>';return}
+  B.innerHTML=`<div class="box2"><div><h3>${esc(s.title||'')}</h3><p class="lbl" style="margin:0 0 6px">${esc(s.title_ru||'')}</p><p style="margin:0;font-size:14px"><b>Хук:</b> ${esc(s.hook||'')}</p><p style="font-size:14px">${esc(s.description||'')}</p></div>
+   <div><h3>Сцены · ${(s.scenes||[]).length}</h3><ul>${(s.scenes||[]).map(x=>`<li>${esc(x.narration)}</li>`).join('')}</ul></div>${(s.fact_check||[]).length?`<div><h3>Проверить перед публикацией</h3><ul>${s.fact_check.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div>`:''}</div>`}
+ else{const o=d.outputs||[];if(!o.length&&!d.has_thumb){B.innerHTML='<div class="none">Готового видео пока нет: его соберёт Монтажёр на этапе 7.</div>';return}
+  B.innerHTML='<div class="box2 vids">'+o.map(x=>`<div><video src="${f(d,'output/'+x)}" controls playsinline preload="metadata"></video><div class="lbl">${esc(x.replace('video_','').replace('.mp4','').toUpperCase())} · <a href="${f(d,'output/'+x)}" download style="color:var(--gold)">скачать</a></div></div>`).join('')+(d.has_thumb?`<div><img src="${f(d,'output/thumbnail.png')}" alt="Обложка"><div class="lbl">Обложка</div></div>`:'')+'</div>'}}
 setInterval(()=>{if(city&&runAgent>=0)city.on(runAgent)},4500);
 refresh();setInterval(refresh,3000);
 </script>

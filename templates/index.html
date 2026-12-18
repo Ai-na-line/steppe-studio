@@ -67,7 +67,7 @@ const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&g
 async function api(path,opt={}){const r=await fetch(path,{headers:opt.body&&!(opt.body instanceof FormData)?{"Content-Type":"application/json"}:{},...opt});
   const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.detail||r.status);return j}
 
-async function init(){CFG=await api("/api/config");await loadList()}
+async function init(){CFG=await api("/api/config");await loadList();const m=location.hash.match(/^#p=([a-f0-9]{8})$/);if(m)await openP(m[1]).catch(()=>{})}
 async function loadList(){const l=await api("/api/projects");
   $("#plist").innerHTML=l.map(p=>`<div class="${P&&P.id==p.id?'on':''}" onclick="openP('${p.id}')">${esc(p.name)}<div class="sub">${STAGES.filter(s=>p.status[s[0]].state=="done").length}/7 этапов</div></div>`).join("")||'<div class="sub">пока пусто</div>'}
 async function createProject(){const name=$("#npName").value.trim(),query=$("#npQuery").value.trim();if(!name||!query)return alert("Заполните оба поля");
