@@ -640,6 +640,12 @@ def index():
     return (BASE / "templates" / "index.html").read_text("utf-8")
 
 
+@app.get("/city", response_class=HTMLResponse)
+def city():
+    """AI City: 3D-штаб агентов, читает /api/projects."""
+    return (BASE / "templates" / "city.html").read_text("utf-8")
+
+
 @app.post("/api/inbox/{token}")
 async def inbox(token: str, file: UploadFile = File(...)):
     fut = INBOX.get(token)
