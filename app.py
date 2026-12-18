@@ -80,8 +80,9 @@ async def basic_auth(request, call_next):
             except Exception:
                 ok = False
         if not ok:
-            return Response("Нужен пароль", status_code=401,
-                            headers={"WWW-Authenticate": 'Basic realm="Steppe Studio"'})
+            return Response("Нужен пароль: откройте страницу в обычном браузере (Chrome, Edge) и войдите.",
+                            status_code=401, media_type="text/plain; charset=utf-8",
+                            headers={"WWW-Authenticate": 'Basic realm="Steppe Studio", charset="UTF-8"'})
     return await call_next(request)
 
 
