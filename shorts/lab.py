@@ -4,6 +4,10 @@ from pathlib import Path
 from functools import lru_cache
 import subprocess,sys,tempfile
 import numpy as np
+if __package__:
+ from . import spatial
+else:
+ import spatial
 from PIL import Image,ImageDraw,ImageFont
 
 # Each story changes one independent variable. A and B share all other inputs.
@@ -21,10 +25,12 @@ STORIES={
 ('Does mass set the pace?','Mass','1 kg','4 kg','Same period','Two equal strings carry different masses. The second bob is four times heavier.','Release both from the same small angle. Does the heavier one pull ahead?','They stay in step. Greater inertia balances the greater pull of gravity.'),
 ('A clock on the Moon','Gravity','Earth','Moon','About 2.46× slower','Move an identical pendulum from Earth to the Moon. Keep its string one meter long.','The weaker pull on the Moon takes longer to reverse each swing.','A full cycle takes almost five seconds on the Moon. Gravity changes the clock.')]
 }
-KINDS=tuple(STORIES)+('film',)
+KINDS=tuple(STORIES)+('film',)+tuple(spatial.STUDIES)
 def episodes(kind,seed):
+ if kind in spatial.STUDIES:return [(kind,0)]
  return [(k,i) for k in STORIES for i in range(3)] if kind=='film' else [(kind,(seed-1)%3)]
 def title(kind,seed):
+ if kind in spatial.STUDIES:return spatial.STUDIES[kind][0]+' | Steppe Lab 3D #Shorts'
  return 'Nine physics predictions in three minutes' if kind=='film' else STORIES[kind][(seed-1)%3][0]+' | Steppe Lab #Shorts'
 def values(k,i):
  if k=='beam':
@@ -49,6 +55,7 @@ def backdrop(k,i,wide):
  return im
 
 def draw(k,i,t,chapter,wide):
+ if k in spatial.STUDIES:return spatial.draw(k,t)
  im=backdrop(k,i,wide).copy();d=ImageDraw.Draw(im);W,H=im.size
  head,variable,a,b,result,*_=STORIES[k][i]
  def text(x,y,s,n,c=FG,limit=606,anchor='mm'):
@@ -115,7 +122,7 @@ def render(kind,seed,out):
  with tempfile.TemporaryDirectory() as tmp:
   path=Path(tmp);rate=24000;mix=np.zeros(rate*20*len(eps),np.float32)
   for chapter,(k,i) in enumerate(eps):
-   for start,sentence in zip((.35,6.5,12.7),STORIES[k][i][5:]):
+   for start,sentence in zip((.35,6.5,12.7),spatial.STUDIES[k][3:] if k in spatial.STUDIES else STORIES[k][i][5:]):
     (path/'speech.txt').write_text(sentence)
     raw=subprocess.check_output(['ffmpeg','-loglevel','error','-f','lavfi','-i','flite=textfile=speech.txt:voice=slt','-ar',str(rate),'-f','f32le','-'],cwd=tmp)
     voice=np.frombuffer(raw,dtype='<f4')

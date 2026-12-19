@@ -13,7 +13,7 @@ dialog input,textarea,select{width:100%;margin:5px 0 14px}video{display:block;ma
 #msg,#err{color:#ffc56b;overflow-wrap:anywhere}code{color:#a4f5d7;overflow-wrap:anywhere}#list article{display:flex;flex-direction:column;justify-content:space-between}
 </style>
 <nav><a href="/">← Steppe Studio</a><a href="/race/">Neon Rush ↗</a></nav>
-<h1>Simulation Lab <span style="color:#88edcb">6.0</span></h1>
+<h1>Simulation Lab <span style="color:#88edcb">7.0</span></h1>
 <p>Физика в движении · английская озвучка · идеализированные модели</p>
 <div class="grid" id="experiments"></div><h2>Быстрые задачи</h2><p>9 секунд на решение · 3 секунды на ответ · 720 × 1280</p>
 <section>Вариант <input type="number" id="seed" min="1" max="999999" value="27" style="width:123px"><button id="next">↻ Другой</button></section>
@@ -36,7 +36,7 @@ dialog input,textarea,select{width:100%;margin:5px 0 14px}video{display:block;ma
 <label>Что нового в выпуске?<textarea id="distinct" maxlength="350" placeholder="Заметка для редактора, в YouTube не попадёт"></textarea></label>
 <p id="target"></p><button id="send">Отправить в YouTube</button></form><p id="err" role="alert"></p></dialog>
 <script>
-const $=id=>document.getElementById(id),names={beam:'Консоль',flight:'Траектории',swing:'Маятники',film:'Девять экспериментов',odd:'Найди отличие',track:'Где шар?',logic:'Логика',race:'Neon Rush'}
+const $=id=>document.getElementById(id),names={bridge:'Мост',quake:'Сейсмостенд',tower:'Башня',dam:'Прорыв плотины',beam:'Консоль',flight:'Траектории',swing:'Маятники',film:'Девять экспериментов',odd:'Найди отличие',track:'Где шар?',logic:'Логика',race:'Neon Rush'}
 const states={render:'В очереди',drawing:'Рендер',ready:'Готово',upload:'Ждёт загрузки',sending:'Отправка',sent:'Загружено',check:'Проверить вручную',error:'Ошибка'}
 let channel=null,selected,signature=''
 async function api(path='',body){
@@ -46,10 +46,11 @@ async function api(path='',body){
  return j
 }
 function el(parent,tag,value){const e=document.createElement(tag);e.textContent=value;parent.append(e);return e}
-const lessons={beam:['Длина и прогиб','Высота сечения','Ширина сечения'],flight:['Углы 30° и 60°','Углы 45° и 75°','Двойная скорость'],swing:['Длина нити','Разные массы','Земля и Луна'],film:['Все девять опытов']}
+const spatial={bridge:['Потеря опоры'],quake:['Демпфирование 2% и 20%'],tower:['Опрокидывание'],dam:['Волна на сухом русле']}
+const lessons={...spatial,beam:['Длина и прогиб','Высота сечения','Ширина сечения'],flight:['Углы 30° и 60°','Углы 45° и 75°','Двойная скорость'],swing:['Длина нити','Разные массы','Земля и Луна'],film:['Все девять опытов']}
 for(const [kind,options] of Object.entries(lessons)){
  const card=el($('experiments'),'article','')
- el(card,'small',kind==='film'?'16:9   /   3 минуты':'9:16   /   20 секунд')
+ el(card,'small',kind in spatial?'3D   /   20 секунд':kind==='film'?'16:9   /   3 минуты':'9:16   /   20 секунд')
  el(card,'b',names[kind])
  const sel=el(card,'select','');sel.setAttribute('aria-label',names[kind])
  options.forEach(label=>sel.add(new Option(label)))

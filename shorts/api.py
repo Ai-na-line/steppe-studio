@@ -13,7 +13,7 @@ ROOT=Path(__file__).parent
 TITLES={'odd':'Найди отличающееся кольцо за 9 секунд','track':'В каком стакане золотой шар?','logic':'Решишь задачу с фигурами за 9 секунд?','race':'Кто придёт первым? Neon Rush'}
 KEYS=['YT_CLIENT_ID','YT_CLIENT_SECRET','YT_REFRESH_TOKEN','YT_CHANNEL_ID','ADMIN_PASS']
 class Make(BaseModel):
-    kind:Literal['odd','track','logic','beam','flight','swing','film']
+    kind:Literal['odd','track','logic','beam','flight','swing','film','bridge','quake','tower','dam']
     seed:int=Field(ge=1,le=999999)
 class Publish(BaseModel):
     title:str=Field(min_length=1,max_length=100)
@@ -128,13 +128,20 @@ def install(app,base):
             r['title']=lab.title(kind,r['seed']) if kind in lab.KINDS else TITLES[kind]+' #Shorts'
             if kind in lab.KINDS:
                 r['description']='Original educational simulation with synthetic narration. Idealized models, not design advice.'
+                if kind in lab.spatial.STUDIES:
+                    r['description']={
+                        'bridge':'A 6 m rigid deck rotates under gravity about an ideal hinge after support loss. Slow motion. No fracture or impact model.',
+                        'quake':'A 1 Hz pulse drives two ideal oscillators with damping ratios of 2% and 20%. Roof motion is magnified six times. This is a shake table comparison, not an earthquake forecast.',
+                        'tower':'A 1 m wide, 4 m tall rigid block is released at 10 and 20 degrees. Rotation is slowed down. No sliding or rebound.',
+                        'dam':'The Ritter solution for an instantaneous gate release onto a flat, dry channel. One second of model time is stretched to nine seconds.'
+                    }[kind]+'\n\n'+r['description']
                 if kind=='film':
                     r['description']+='\n\n'+'\n'.join(f'{20*j//60}:{20*j%60:02} '+lab.STORIES[k][i][0] for j,(k,i) in enumerate(lab.episodes(kind,1)))
         return dict(rows=rows,missing=missing())
     @app.post('/api/shorts')
     def make(b:Make,request:Request):
         guard(request)
-        if b.kind in lab.KINDS and b.seed>(1 if b.kind=='film' else 3):raise HTTPException(422,'Выбери опыт из списка')
+        if b.kind in lab.KINDS and b.seed>(3 if b.kind in lab.STORIES else 1):raise HTTPException(422,'Выбери опыт из списка')
         with db() as c:
             c.execute('BEGIN IMMEDIATE')
             if c.execute("SELECT count(*) FROM clips WHERE state='render'").fetchone()[0]>=20:raise HTTPException(409,'Очередь занята')
