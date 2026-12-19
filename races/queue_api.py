@@ -16,6 +16,10 @@ class Batch(BaseModel):
     duration: int = Field(ge=10, le=30)
     intro: int = Field(ge=0, le=1)
     music: int = Field(ge=0, le=2)
+    course: int = Field(default=0,ge=0,le=2)
+    level: int = Field(default=1,ge=0,le=2)
+    camera: int = Field(default=0,ge=0,le=2)
+    roster: str = Field(default="0123",pattern=r"^[0-9a-j]{4}$")
     count: int = Field(ge=1, le=100)
 
 def install(app, folder):
@@ -31,6 +35,10 @@ def install(app, folder):
                 yield con
     with db() as c:
         c.execute('CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,seed,players,theme,duration,intro,music,state,progress)')
+        columns={r[1] for r in c.execute("PRAGMA table_info(jobs)")}
+        for key,default in [('course','0'),('level','1'),('camera','0'),('roster',"'0123'")]:
+            if key not in columns:
+                c.execute(f"ALTER TABLE jobs ADD COLUMN {key} DEFAULT {default}")
         c.execute("UPDATE jobs SET state='queued',progress=0 WHERE state='rendering'")
 
     def worker():
@@ -51,7 +59,7 @@ def install(app, folder):
                 if shutil.disk_usage(folder).free<500*1024**2:
                     raise RuntimeError('Insufficient free space')
                 out.mkdir(exist_ok=True)
-                args=[str(row[k]) for k in ('seed','players','theme','duration','intro','music')]
+                args=[str(row[k]) for k in ('seed','players','theme','duration','intro','music','course','level','camera','roster')]
                 with subprocess.Popen([sys.executable,str(ROOT/'render.py'),*args],cwd=out,
                                       stdout=subprocess.PIPE,text=True) as process:
                     for line in process.stdout:
@@ -103,7 +111,7 @@ def install(app, folder):
             if shutil.disk_usage(folder).free<(500+40*(active+b.count))*1024**2:
                 raise HTTPException(507,'Недостаточно места на диске')
             for i in range(b.count):
-                c.execute("INSERT INTO jobs VALUES(?,?,?,?,?,?,?,'queued',0)",(uuid.uuid4().hex,(b.seed+i-1)%999999+1,b.players,b.theme,b.duration,b.intro,b.music))
+                c.execute("INSERT INTO jobs(id,seed,players,theme,duration,intro,music,state,progress,course,level,camera,roster) VALUES(?,?,?,?,?,?,?,'queued',0,?,?,?,?)",(uuid.uuid4().hex,(b.seed+i-1)%999999+1,b.players,b.theme,b.duration,b.intro,b.music,b.course,b.level,b.camera,b.roster))
         wake.set()
         return {'queued':b.count}
 

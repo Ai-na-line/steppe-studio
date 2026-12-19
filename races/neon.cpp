@@ -10,33 +10,38 @@ float dot(V b)const{return x*b.x+y*b.y+z*b.z;}
 float sq(float a){return a*a;}
 V ice{28,194,255},pink{255,42,107},white{255,255,255},navy{6,13,40};
 V colors[]={{255,29,71},{0,211,255},{255,172,7},{61,255,108}};
-extern "C" void render(unsigned char*buf,float*o,int count,float cam,float ang,float yaw,float dist,int players,int theme,int finish){
+extern "C" void render(unsigned char*buf,float*o,int count,float cam,float ang,float yaw,float dist,int players,int theme,int finish,float bend,float center,int gaps){
 if(theme==1){ice={255,105,27};pink={255,44,129};navy={42,7,36};}if(theme==2){ice={20,255,182};pink={245,211,50};navy={0,32,35};}
 float ca=cos(ang),sa=sin(ang),u=cos(yaw),v=sin(yaw);
-V R{u,-v,0},U{v*ca,u*ca,sa},D{v*sa,u*sa,-ca},eye=V{0,cam,0}-D*dist;
+V R{u,-v,0},U{v*ca,u*ca,sa},D{v*sa,u*sa,-ca},eye=V{center,cam,0}-D*dist;
 #pragma omp parallel for num_threads(2)
 for(int j=0;j<1280;j++)for(int i=0;i<720;i++){
  V ray=D+R*((i-360)/1010.f)+U*((640-j)/1010.f);
  float t=-eye.z/ray.z;V p=eye+ray*t;
- float x=abs(p.x),y=p.y,b=abs(x-290),k=y+5000;
+ float localX=p.x-bend*sin(p.y/370.0);float x=abs(localX),y=p.y,b=abs(x-290),k=y+5000;
  int m=int(k)%160;
- V c=(theme==2?V{2,68,71}:theme==1?V{84,19,64}:V{17,38,82})+ice*(.19f/(1+sq(b/50)))+V{8,14,27}*(1.f/(1+sq((p.x-90)/70)));
+ V c=(theme==2?V{2,68,71}:theme==1?V{84,19,64}:V{17,38,82})+ice*(.19f/(1+sq(b/50)))+V{8,14,27}*(1.f/(1+sq((localX-90)/70)));
  if(int(k)%80<2||int(x+40)%80<2)c=c+ice*.065;
  if(x>230&&x<265&&int(k+abs(x-247)*.85)%160<12)c=ice*.6;
- if(y>=finish&&y<finish+58||y>=-58&&y<0)c=(int((p.x+290)/29)+int((y+58)/29))%2?white:navy;
+ if(y>=finish&&y<finish+58||y>=-58&&y<0)c=(int((localX+290)/29)+int((y+58)/29))%2?white:navy;
  if(x>290)c=navy+ice*(.25f/(1+sq((x-300)/30)))+pink*(.33f/(1+sq((x-355)/12)));
  if(x>331&&x<346&&m<130)c=V{36,53,97};
  if(x>350&&x<354)c=pink;
- float side=p.x<0?-1:1;
- float tt=(38-eye.z)/ray.z;V top=eye+ray*tt;
+ float side=localX<0?-1:1;
+ float tt=(38-eye.z)/ray.z;V top=eye+ray*tt;top.x-=bend*sin(top.y/370.0);
  if(abs(top.x)>290&&abs(top.x)<327){
  t=tt;float a=abs(top.x)-290;
  c=a<5?white:a<10?ice:a>33?ice*.6:(int(top.y+5000)%130<101?V{59,86,153}:navy);
  if(a>13&&a<30&&int(top.y+5000)%260<117)c=pink;
  }else if(x>290&&abs(top.x)<=290){
- t=(side*290-eye.x)/ray.x;float z=eye.z+ray.z*t;c=z>29||z<5?ice:V{10,32,84};
+ t=tt;float z=top.z;c=z>29||z<5?ice:V{10,32,84};
  }
- V floor=c;
+ if(gaps>0.5 && y>0.0 && y<float(finish) && x<290.0){
+ float ramp=y-1370.0-2450.0*floor((y-1370.0)/2450.0);
+ if(ramp<100.0)c=(int(ramp+x*.42)%34<12?white:ice*.55);
+ else if(ramp<405.0)c=(ramp<112.0||ramp>393.0)?pink:navy*.25;
+ }
+
  for(int l=0;l<count;l++){
  float *a=o+l*4;float dx=p.x-a[0],dy=p.y-a[1],r=a[2];bool ball=l<players;
  if(abs(dx)>165||abs(dy)>230)continue;
@@ -51,8 +56,8 @@ for(int j=0;j<1280;j++)for(int i=0;i<720;i++){
  }
  }
  for(int l=0;l<count;l++){
- float *a=o+l*4;float r=a[2];if(abs(p.x-a[0])>120||abs(p.y-a[1])>210)continue;
- V q=eye-V{a[0],a[1],30};
+ float *a=o+l*4;float r=a[2];if(abs(p.x-a[0])>200||abs(p.y-a[1])>430)continue;
+ V q=eye-V{a[0],a[1],30.f+(l<players?a[3]:0.f)};
  if(l<players){
  float B=q.dot(ray),A=ray.dot(ray),H=B*B-A*(q.dot(q)-r*r);if(H<=0)continue;
  float f=(-B-sqrt(H))/A;if(f>=t)continue;t=f;
