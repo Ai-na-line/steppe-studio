@@ -115,7 +115,45 @@ def install(app,base):
             finally:stop.set();wake.set()
     app.router.lifespan_context=lifespan
     @app.get('/shorts/')
-    def panel():return FileResponse(ROOT/'index.html')
+    def panel():
+        from fastapi.responses import HTMLResponse
+        html=(ROOT/'index.html').read_text(encoding='utf8')
+        block="""<article style="margin:18px 0"><b>Steppe Factory · локальная серия</b>
+        <p>Кольца, стаканы, логика, балки и траектории. По одному новому выпуску каждого формата. Для двух опытов есть по три сценария. Готовые видео появятся ниже без публикации.</p>
+        <button id="batchLocal">Собрать до 5 роликов</button><p role="status" id="batchResult"></p></article>
+        <script>
+        document.getElementById('batchLocal').onclick=async function(){
+          this.disabled=true
+          const note=document.getElementById('batchResult')
+          try{
+            const r=await api('/factory',{})
+            note.textContent='В очереди новых роликов — '+r.added+'. Исчерпано форматов — '+r.exhausted+'.'
+            await refresh()
+          }catch(e){note.textContent=e.message}finally{this.disabled=false}
+        }
+        </script>"""
+        return HTMLResponse(html.replace('</nav>','</nav>'+block,1))
+    @app.post('/api/shorts/factory')
+    def factory(request:Request):
+        guard(request)
+        if shutil.disk_usage(folder).free<600*1024**2:raise HTTPException(409,'Недостаточно места')
+        from .render import plan
+        added=0
+        with db() as c:
+            c.execute('BEGIN IMMEDIATE')
+            if c.execute("SELECT 1 FROM clips WHERE state IN ('render','drawing')").fetchone():
+                raise HTTPException(409,'Дождитесь завершения текущего рендера')
+            for kind in ('odd','track','logic','beam','flight'):
+                used={r[0] for r in c.execute('SELECT seed FROM clips WHERE kind=?',(kind,))}
+                lab_kind=kind in lab.STORIES
+                seen=set() if lab_kind else {repr(plan(kind,i)) for i in used}
+                for seed in range(1,4 if lab_kind else 1000000):
+                    if seed in used or (not lab_kind and repr(plan(kind,seed)) in seen):continue
+                    c.execute("INSERT INTO clips VALUES(?,?,?,'render',NULL,NULL,'')",(uuid.uuid4().hex,kind,seed))
+                    added+=1
+                    break
+        wake.set()
+        return dict(added=added,exhausted=5-added)
     @app.get('/api/shorts')
     def clips():
         with db() as c:rows=[dict(r) for r in c.execute('SELECT id,kind,seed,state,video,details FROM clips ORDER BY rowid DESC')]
