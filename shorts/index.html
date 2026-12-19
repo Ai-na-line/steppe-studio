@@ -9,11 +9,13 @@ article,details,dialog{padding:18px;border:1px solid #343945;border-radius:20px;
 input,select,button,textarea{background:#282f3b;color:white;border-radius:12px;border:1px solid #40495a;padding:12px;font:inherit;max-width:100%}button,summary{cursor:pointer}
 button{background:#a4f5d7;color:#092a22;border:0;font-weight:700}button:disabled{opacity:.5}article button{width:100%}b{display:block;margin:8px 0}
 dialog{width:min(460px,96vw);max-height:94dvh}dialog::backdrop{background:#000b}
-dialog input,textarea,select{width:100%;margin:5px 0 14px}video{display:block;margin:auto;height:32dvh;max-width:100%;border-radius:12px}
+dialog input,textarea,select{width:100%;margin:5px 0 14px}video{display:block;margin:auto;height:32dvh;width:100%;max-width:100%;border-radius:12px}
 #msg,#err{color:#ffc56b;overflow-wrap:anywhere}code{color:#a4f5d7;overflow-wrap:anywhere}#list article{display:flex;flex-direction:column;justify-content:space-between}
 </style>
 <nav><a href="/">← Steppe Studio</a><a href="/race/">Neon Rush ↗</a></nav>
-<h1>Shorts</h1><p>9 секунд на решение · 3 секунды на ответ · 720 × 1280</p>
+<h1>Simulation Lab <span style="color:#88edcb">6.0</span></h1>
+<p>Физика в движении · английская озвучка · идеализированные модели</p>
+<div class="grid" id="experiments"></div><h2>Быстрые задачи</h2><p>9 секунд на решение · 3 секунды на ответ · 720 × 1280</p>
 <section>Вариант <input type="number" id="seed" min="1" max="999999" value="27" style="width:123px"><button id="next">↻ Другой</button></section>
 <br><div class="grid" id="formats"></div>
 <h2>YouTube</h2>
@@ -21,7 +23,7 @@ dialog input,textarea,select{width:100%;margin:5px 0 14px}video{display:block;ma
 <p>В этой папке выполни команды в терминале Windows с установленным Python.</p><code>py -m pip install google-auth-oauthlib requests<br>py connect_youtube.py</code>
 <p>Выбери свой канал в Google. Перенеси четыре значения из youtube.env в переменные стека Portainer. Установи ADMIN_PASS, если он пустой. Сохрани изменения и обнови стек. Файлы с ключами храни в закрытом месте. Не отправляй их в чат и не добавляй в GitHub.</p></details>
 <p id="msg" role="status"></p><button id="check">Проверить канал</button>
-<h2>Мои ролики</h2><div class="grid" id="list"></div>
+<h2>Мои ролики</h2><button id="stats">Статистика YouTube · до 50 роликов</button><p id="numbers"></p><div class="grid" id="list"></div>
 <dialog id="panel"><nav><b id="name"></b><button id="closeBtn">Закрыть</button></nav>
 <video id="video" controls playsinline></video><p><a id="download" download>Скачать MP4</a></p>
 <form id="form">
@@ -30,9 +32,11 @@ dialog input,textarea,select{width:100%;margin:5px 0 14px}video{display:block;ma
 <label>Аудитория<select id="kids" required><option value="">Выбери аудиторию</option><option value="no">Не для детей</option><option value="yes">Для детей</option></select></label>
 <label>Доступ<select id="mode"><option value="private">Только мне</option><option value="schedule">Опубликовать по расписанию</option><option value="public">Опубликовать сейчас</option></select></label>
 <label hidden id="timeBox">Время на этом устройстве<input type="datetime-local" id="when"></label>
+<p id="audit"></p><label style="display:flex;gap:12px"><input id="reviewed" type="checkbox" style="width:22px">Проверил выпуск, права на звук и графику, аудиторию и точность объяснения</label>
+<label>Что нового в выпуске?<textarea id="distinct" maxlength="350" placeholder="Заметка для редактора, в YouTube не попадёт"></textarea></label>
 <p id="target"></p><button id="send">Отправить в YouTube</button></form><p id="err" role="alert"></p></dialog>
 <script>
-const $=id=>document.getElementById(id),names={odd:'Найди отличие',track:'Где шар?',logic:'Логика',race:'Neon Rush'}
+const $=id=>document.getElementById(id),names={beam:'Консоль',flight:'Траектории',swing:'Маятники',film:'Девять экспериментов',odd:'Найди отличие',track:'Где шар?',logic:'Логика',race:'Neon Rush'}
 const states={render:'В очереди',drawing:'Рендер',ready:'Готово',upload:'Ждёт загрузки',sending:'Отправка',sent:'Загружено',check:'Проверить вручную',error:'Ошибка'}
 let channel=null,selected,signature=''
 async function api(path='',body){
@@ -42,6 +46,15 @@ async function api(path='',body){
  return j
 }
 function el(parent,tag,value){const e=document.createElement(tag);e.textContent=value;parent.append(e);return e}
+const lessons={beam:['Длина и прогиб','Высота сечения','Ширина сечения'],flight:['Углы 30° и 60°','Углы 45° и 75°','Двойная скорость'],swing:['Длина нити','Разные массы','Земля и Луна'],film:['Все девять опытов']}
+for(const [kind,options] of Object.entries(lessons)){
+ const card=el($('experiments'),'article','')
+ el(card,'small',kind==='film'?'16:9   /   3 минуты':'9:16   /   20 секунд')
+ el(card,'b',names[kind])
+ const sel=el(card,'select','');sel.setAttribute('aria-label',names[kind])
+ options.forEach(label=>sel.add(new Option(label)))
+ el(card,'button','Создать выпуск').onclick=async()=>{try{await api('',{kind,seed:sel.selectedIndex+1});await refresh();$('list').scrollIntoView()}catch(e){$('msg').textContent=e.message}}
+}
 $('next').onclick=()=>$('seed').value=1+Math.floor(Math.random()*999999)
 for(const [kind,copy] of Object.entries({odd:'Одно кольцо отличается от остальных.',track:'Следи за золотым шаром под стаканом.',logic:'Узнай значения фигур и реши пример.'})){
  const card=el($('formats'),'article','');el(card,'b',names[kind]);el(card,'p',copy)
@@ -58,21 +71,36 @@ async function refresh(){
  if(!j.rows.length)el($('list'),'p','Создай первый ролик или запусти заезд.')
  for(const r of j.rows){
   const card=el($('list'),'article','')
-  el(card,'b',names[r.kind]+' · № '+r.seed)
+  el(card,'b',names[r.kind]+' · '+(lessons[r.kind]?.[r.seed-1]||'№ '+r.seed))
   el(card,'p',states[r.state]+' '+(r.details||''))
   if(r.video)el(card,'a','Открыть на YouTube ↗').href='https://youtu.be/'+encodeURIComponent(r.video)
   if(['ready','sent','check'].includes(r.state))el(card,'button','Смотреть MP4').onclick=()=>openClip(r)
  }
  }catch(e){$('msg').textContent=e.message}
 }
-function openClip(r){
+$('stats').onclick=async()=>{try{
+ const stats=await api('/stats',{});$('numbers').textContent=Object.keys(stats).length?'Просмотры · лайки · комментарии':'Пока нет загрузок'
+ for(const [id,record] of Object.entries(stats)){
+  const link=el($('numbers'),'a',id);link.href='https://youtu.be/'+encodeURIComponent(id);link.style.display='block'
+  link.textContent+='   '+[record.viewCount,record.likeCount,record.commentCount].map(n=>n??'—').join(' · ')
+ }
+}catch(e){$('numbers').textContent=e.message}}
+async function openClip(r){
  selected=r;$('form').reset();$('timeBox').hidden=true;$('err').textContent=''
- $('name').textContent=names[r.kind]+' · № '+r.seed
+ $('name').textContent=names[r.kind]+' · '+(lessons[r.kind]?.[r.seed-1]||'№ '+r.seed)
  $('video').src=$('download').href=r.kind==='race'?'/api/races/'+r.id:'/api/shorts/'+r.id+'/file'
  $('download').download=r.kind+'-'+r.seed+'.mp4'
- $('title').value=r.title;$('form').hidden=r.state!=='ready'
+ $('description').value=r.description||'';$('title').value=r.title;$('form').hidden=r.state!=='ready'
  $('target').textContent=channel?'Канал · '+channel.name:'Сначала закрой окно и нажми «Проверить канал»'
- $('send').disabled=!channel;$('panel').showModal()
+ $('send').disabled=true;$('panel').showModal()
+ if(r.state!=='ready')return
+ $('audit').textContent='Проверяю MP4 и историю отправок…'
+ try{
+ const res=await api('/'+r.id+'/review',{})
+ if(selected!==r)return
+ $('audit').textContent='MP4 и звук проверены. '+(res.notes.join('. ')||'Повторов по местной истории не найдено.')
+ $('send').disabled=!channel
+ }catch(e){if(selected===r)$('audit').textContent=e.message}
 }
 $('mode').onchange=()=>{$('timeBox').hidden=$('mode').value!=='schedule'}
 $('closeBtn').onclick=()=>$('panel').close()
@@ -83,7 +111,7 @@ $('form').onsubmit=async e=>{
  if(!channel||!confirm($('mode').selectedOptions[0].text+' · '+channel.name+' · '+$('title').value+'?'))return
  $('send').disabled=true
  try{
- await api('/'+selected.id+'/publish',{title:$('title').value,description:$('description').value,visibility,kids:$('kids').value==='yes',channel:channel.id,when:visibility==='schedule'?new Date($('when').value).toISOString():null})
+ await api('/'+selected.id+'/publish',{reviewed:$('reviewed').checked,distinct:$('distinct').value,title:$('title').value,description:$('description').value,visibility,kids:$('kids').value==='yes',channel:channel.id,when:visibility==='schedule'?new Date($('when').value).toISOString():null})
  $('panel').close();await refresh()
  }catch(e){$('err').textContent=e.message;$('send').disabled=false}
 }

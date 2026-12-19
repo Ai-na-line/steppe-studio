@@ -2,7 +2,7 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
-import os,sqlite3,time,httpx,uuid,json
+import subprocess,os,sqlite3,time,httpx,uuid,json
 from datetime import datetime,timezone,timedelta
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -14,6 +14,7 @@ def test_pipeline():
     def respond(req):
         if req.url.host=='oauth2.googleapis.com':return httpx.Response(200,json={'access_token':'test'})
         if req.url.path.endswith('/channels'):return httpx.Response(200,json={'items':[{'id':'test','snippet':{'title':'Demo'}}]})
+        if req.url.path.endswith('/videos') and req.method=='GET':return httpx.Response(200,json={'items':[{'id':'mock','snippet':{'channelId':'test'},'statistics':{'viewCount':'42'}}]})
         if req.method=='POST':
             calls.append(json.loads(req.read()))
             return httpx.Response(200,headers={'location':'https://www.googleapis.com/test'})
@@ -39,15 +40,39 @@ def test_pipeline():
             data=dict(channel='test',title='demo',kids=False,visibility='schedule')
             assert post(route,data).status_code==422
             data['when']=(datetime.now(timezone.utc)+timedelta(hours=1)).isoformat()
+            assert post(route,data).status_code==422
+            data['reviewed']=True
             assert post(route,data).is_success
             assert post(route,data).status_code==409
             wait('sent')
             assert len(calls)==1 and calls[0]['status']['privacyStatus']=='private' and 'publishAt' in calls[0]['status']
+            duplicate=uuid.uuid4().hex
+            with sqlite3.connect(base/'shorts'/'jobs.sqlite') as db:
+                db.execute("INSERT INTO clips(id,kind,seed,state) VALUES(?,'logic',28,'ready')",(duplicate,))
+            (base/'shorts'/(duplicate+'.mp4')).write_bytes((base/'shorts'/(key+'.mp4')).read_bytes())
+            res=post('/'+duplicate+'/publish',data)
+            assert res.status_code==409 and 'Этот файл' in res.text
             k=uuid.uuid4().hex
             with sqlite3.connect(base/'races'/'queue.db') as db:db.execute("INSERT INTO jobs(id,seed,state) VALUES(?,27,'ready')",(k,))
             (base/'races'/(k+'.mp4')).write_bytes((base/'shorts'/(key+'.mp4')).read_bytes())
             data.update(visibility='private',when=None)
-            assert post('/'+k+'/publish',data).is_success
+            assert post('/'+k+'/publish',data).status_code==409
+            subprocess.run(['ffmpeg','-y','-loglevel','error','-i',str(base/'shorts'/(key+'.mp4')),'-t','10','-c:v','libx264','-preset','ultrafast','-threads','2','-metadata','title=fixture',str(base/'races'/(k+'.mp4'))],check=True)
+            res=post('/'+k+'/publish',data);assert res.is_success,res.text
             wait('sent')
             assert len(calls)==2 and 'publishAt' not in calls[1]['status']
+            assert post('/stats',{}).json()['mock']['viewCount']=='42'
+            assert post('',dict(kind='beam',seed=4)).status_code==422
+            assert post('',dict(kind='beam',seed=1)).is_success
+            wait('ready')
+            assert post('/'+rows()[0]['id']+'/review',{}).json()=={'notes':[]}
+            from shorts.lab import values
+            assert abs(values('beam',0)[1]-32)<.0001
+            assert abs(values('flight',0)[0]-values('flight',0)[1])<.0001
+            assert values('swing',1)[0]==values('swing',1)[1]
+            from shorts.review import conflicts
+            with sqlite3.connect(base/'shorts'/'jobs.sqlite') as db:
+                db.execute("UPDATE clips SET state='sent' WHERE kind='beam'")
+                assert conflicts(db,'other','film',1,'other')
+                assert not conflicts(db,'other','beam',2,'other')
 if __name__=='__main__':test_pipeline();print('OK')

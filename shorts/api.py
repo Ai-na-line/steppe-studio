@@ -4,6 +4,7 @@ from contextlib import contextmanager,closing,asynccontextmanager
 from datetime import datetime,timezone,timedelta
 from typing import Literal,Optional
 import httpx
+from . import lab,review
 from fastapi import HTTPException,Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel,Field
@@ -12,7 +13,7 @@ ROOT=Path(__file__).parent
 TITLES={'odd':'Найди отличающееся кольцо за 9 секунд','track':'В каком стакане золотой шар?','logic':'Решишь задачу с фигурами за 9 секунд?','race':'Кто придёт первым? Neon Rush'}
 KEYS=['YT_CLIENT_ID','YT_CLIENT_SECRET','YT_REFRESH_TOKEN','YT_CHANNEL_ID','ADMIN_PASS']
 class Make(BaseModel):
-    kind:Literal['odd','track','logic']
+    kind:Literal['odd','track','logic','beam','flight','swing','film']
     seed:int=Field(ge=1,le=999999)
 class Publish(BaseModel):
     title:str=Field(min_length=1,max_length=100)
@@ -21,6 +22,8 @@ class Publish(BaseModel):
     kids:bool
     when:Optional[datetime]=None
     channel:str
+    reviewed:bool=False
+    distinct:str=Field(default='',max_length=350)
 
 def access(client):
     token=client.post('https://oauth2.googleapis.com/token',data={
@@ -53,6 +56,7 @@ def install(app,base):
             with c:yield c
     with db() as c:
         c.execute('CREATE TABLE IF NOT EXISTS clips(id TEXT PRIMARY KEY,kind,seed,state,meta,video,details)')
+        c.execute("CREATE TABLE IF NOT EXISTS media_hash(id TEXT PRIMARY KEY,digest TEXT,editor_note TEXT)")
         c.execute("CREATE UNIQUE INDEX IF NOT EXISTS variants ON clips(kind,seed) WHERE kind!='race'")
         c.execute("UPDATE clips SET state='render' WHERE state='drawing'")
         c.execute("UPDATE clips SET state='check',details='Проверьте YouTube Studio после перезапуска' WHERE state='sending'")
@@ -77,9 +81,13 @@ def install(app,base):
             try:
                 if drawing:
                     if shutil.disk_usage(folder).free<500*1024**2:raise ValueError()
-                    subprocess.run([sys.executable,str(ROOT/'render.py'),row['kind'],str(row['seed']),str(file)],check=True,timeout=600)
+                    subprocess.run([sys.executable,str(ROOT/('lab.py' if row['kind'] in lab.KINDS else 'render.py')),row['kind'],str(row['seed']),str(file)],check=True,timeout=1800)
+                    review.inspect_file(file,row['kind'])
                     state='ready'
                 else:
+                    with db() as c:
+                        saved=c.execute('SELECT digest FROM media_hash WHERE id=?',(key,)).fetchone()
+                    if saved and saved[0]!=review.inspect_file(file,row['kind']):raise ValueError('Changed file')
                     meta=json.loads(row['meta'])
                     if missing() or meta.pop('channel')!=os.environ['YT_CHANNEL_ID']:raise ValueError()
                     with httpx.Client(timeout=180) as client:
@@ -115,11 +123,18 @@ def install(app,base):
         with closing(sqlite3.connect(base/'races'/'queue.db')) as c:
             for key,seed in c.execute("SELECT id,seed FROM jobs WHERE state='ready' ORDER BY rowid DESC"):
                 if key not in seen:rows.append(dict(id=key,kind='race',seed=seed,state='ready'))
-        for r in rows:r['title']=TITLES[r['kind']]+' #Shorts'
+        for r in rows:
+            kind=r['kind']
+            r['title']=lab.title(kind,r['seed']) if kind in lab.KINDS else TITLES[kind]+' #Shorts'
+            if kind in lab.KINDS:
+                r['description']='Original educational simulation with synthetic narration. Idealized models, not design advice.'
+                if kind=='film':
+                    r['description']+='\n\n'+'\n'.join(f'{20*j//60}:{20*j%60:02} '+lab.STORIES[k][i][0] for j,(k,i) in enumerate(lab.episodes(kind,1)))
         return dict(rows=rows,missing=missing())
     @app.post('/api/shorts')
     def make(b:Make,request:Request):
         guard(request)
+        if b.kind in lab.KINDS and b.seed>(1 if b.kind=='film' else 3):raise HTTPException(422,'Выбери опыт из списка')
         with db() as c:
             c.execute('BEGIN IMMEDIATE')
             if c.execute("SELECT count(*) FROM clips WHERE state='render'").fetchone()[0]>=20:raise HTTPException(409,'Очередь занята')
@@ -138,6 +153,34 @@ def install(app,base):
         try:
             with httpx.Client(timeout=15) as client:return {'name':access(client)[1],'id':os.environ['YT_CHANNEL_ID']}
         except Exception:raise HTTPException(409,'Не удалось подтвердить канал. Проверь OAuth и ID.')
+    def media(key):
+        with db() as c:r=c.execute('SELECT kind,seed FROM clips WHERE id=?',(key,)).fetchone()
+        if r:return r['kind'],r['seed']
+        with closing(sqlite3.connect(base/'races'/'queue.db')) as races:
+            race=races.execute("SELECT seed FROM jobs WHERE id=? AND state='ready'",(key,)).fetchone()
+        if not race:raise HTTPException(404)
+        return 'race',race[0]
+    @app.post('/api/shorts/{key}/review')
+    def inspect(key:uuid.UUID,request:Request):
+        guard(request)
+        kind,n=media(key.hex)
+        try:
+            digest=review.inspect_file(path(key.hex,kind),kind)
+            with db() as c:notes=review.conflicts(c,key.hex,kind,n,digest)
+        except (ValueError,subprocess.SubprocessError) as exc:raise HTTPException(409,'Проверка не пройдена · '+str(exc)[:125])
+        return dict(notes=notes)
+    @app.post('/api/shorts/stats')
+    def stats(request:Request):
+        guard(request)
+        if missing():raise HTTPException(409,'Подключи канал')
+        with db() as c:ids=[r[0] for r in c.execute("SELECT video FROM clips WHERE state='sent' AND video IS NOT NULL ORDER BY rowid DESC LIMIT 50")]
+        if not ids:return {}
+        try:
+            with httpx.Client(timeout=20) as client:
+                headers,_=access(client)
+                items=client.get('https://www.googleapis.com/youtube/v3/videos',headers=headers,params={'part':'statistics,snippet','id':','.join(ids)}).raise_for_status().json()['items']
+                return {r['id']:r['statistics'] for r in items if r['snippet']['channelId']==os.environ['YT_CHANNEL_ID']}
+        except Exception:raise HTTPException(409,'Не удалось получить статистику')
     @app.post('/api/shorts/{key}/publish')
     def publish(key:uuid.UUID,b:Publish,request:Request):
         guard(request)
@@ -147,9 +190,17 @@ def install(app,base):
         if b.visibility=='schedule':
             if not b.when or not b.when.tzinfo or b.when<datetime.now(timezone.utc)+timedelta(minutes=5):raise HTTPException(422,'Выбери время минимум через 5 минут')
             status['publishAt']=b.when.astimezone(timezone.utc).isoformat()
-        meta=json.dumps(dict(channel=b.channel,snippet=dict(title=b.title.strip(),description=b.description,categoryId='24'),status=status))
+        kind,n=media(key.hex)
+        try:digest=review.inspect_file(path(key.hex,kind),kind)
+        except (ValueError,subprocess.SubprocessError):raise HTTPException(409,'Проверь MP4')
+        if b.visibility!='private' and not b.reviewed:raise HTTPException(422,'Проверь права и содержание')
+        meta=json.dumps(dict(channel=b.channel,snippet=dict(title=b.title.strip(),description=b.description,categoryId='27' if kind in lab.KINDS else '24'),status=status))
         with db() as c:
             c.execute('BEGIN IMMEDIATE')
+            try:notes=review.conflicts(c,key.hex,kind,n,digest)
+            except ValueError as exc:raise HTTPException(409,str(exc))
+            if notes and b.visibility!='private' and len(b.distinct.strip())<15:raise HTTPException(409,'Укажи содержательное отличие от предыдущих выпусков')
+            c.execute('INSERT OR REPLACE INTO media_hash VALUES(?,?,?)',(key.hex,digest,b.distinct.strip()))
             r=c.execute('SELECT kind,state FROM clips WHERE id=?',(key.hex,)).fetchone()
             if not r:
                 with closing(sqlite3.connect(base/'races'/'queue.db')) as races:
