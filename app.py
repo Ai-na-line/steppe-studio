@@ -897,3 +897,6 @@ def flow_prompts(pid: str):
     path = pdir(pid) / "flow_prompts.txt"
     path.write_text("\n".join(lines), "utf-8")
     return FileResponse(path, filename=f"flow_prompts_{pid}.txt")
+
+from races.queue_api import install as install_races
+install_races(app, DATA.parent / "races")
