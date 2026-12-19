@@ -2,13 +2,17 @@
 # Значения ${...} берутся из переменных стека в Portainer или из файла .env рядом.
 services:
   steppe-studio:
-    image: steppe-studio-local:5.0
+    image: steppe-studio-local:shorts-1
     pull_policy: build
     build: .
     restart: unless-stopped
     ports:
       - "${HOST_PORT:-8080}:8080"   # порт на Asustor; поменяйте HOST_PORT, если 8080 занят
     environment:
+      - YT_CLIENT_ID=${YT_CLIENT_ID:-}
+      - YT_CLIENT_SECRET=${YT_CLIENT_SECRET:-}
+      - YT_REFRESH_TOKEN=${YT_REFRESH_TOKEN:-}
+      - YT_CHANNEL_ID=${YT_CHANNEL_ID:-}
       - YOUTUBE_API_KEY=${YOUTUBE_API_KEY:-}
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
       - GEMINI_MODEL=${GEMINI_MODEL:-gemini-3.5-flash-lite}

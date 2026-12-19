@@ -1,0 +1,162 @@
+import os,sqlite3,threading,subprocess,sys,uuid,json,shutil,logging
+from pathlib import Path
+from contextlib import contextmanager,closing,asynccontextmanager
+from datetime import datetime,timezone,timedelta
+from typing import Literal,Optional
+import httpx
+from fastapi import HTTPException,Request
+from fastapi.responses import FileResponse
+from pydantic import BaseModel,Field
+
+ROOT=Path(__file__).parent
+TITLES={'odd':'Найди отличающееся кольцо за 9 секунд','track':'В каком стакане золотой шар?','logic':'Решишь задачу с фигурами за 9 секунд?','race':'Кто придёт первым? Neon Rush'}
+KEYS=['YT_CLIENT_ID','YT_CLIENT_SECRET','YT_REFRESH_TOKEN','YT_CHANNEL_ID','ADMIN_PASS']
+class Make(BaseModel):
+    kind:Literal['odd','track','logic']
+    seed:int=Field(ge=1,le=999999)
+class Publish(BaseModel):
+    title:str=Field(min_length=1,max_length=100)
+    description:str=Field(default='',max_length=1500)
+    visibility:Literal['private','public','schedule']
+    kids:bool
+    when:Optional[datetime]=None
+    channel:str
+
+def access(client):
+    token=client.post('https://oauth2.googleapis.com/token',data={
+        'client_id':os.environ['YT_CLIENT_ID'],'client_secret':os.environ['YT_CLIENT_SECRET'],
+        'refresh_token':os.environ['YT_REFRESH_TOKEN'],'grant_type':'refresh_token'}).raise_for_status().json()
+    headers={'Authorization':'Bearer '+token['access_token']}
+    channels=client.get('https://www.googleapis.com/youtube/v3/channels',params={'mine':'true','part':'snippet'},headers=headers).raise_for_status().json()['items']
+    if len(channels)!=1 or channels[0]['id']!=os.environ['YT_CHANNEL_ID']:
+        raise ValueError('Wrong channel')
+    return headers,channels[0]['snippet']['title']
+
+def send(client,path,meta,headers):
+    init=client.post('https://www.googleapis.com/upload/youtube/v3/videos',
+        params={'uploadType':'resumable','part':'snippet,status','notifySubscribers':'false'},
+        headers={**headers,'X-Upload-Content-Type':'video/mp4','X-Upload-Content-Length':str(path.stat().st_size)},json=meta)
+    init.raise_for_status()
+    url=httpx.URL(init.headers['location'])
+    if url.scheme!='https' or not url.host.endswith('.googleapis.com'):raise ValueError('Upload host')
+    with path.open('rb') as f:
+        response=client.put(url,headers={**headers,'Content-Type':'video/mp4','Content-Length':str(path.stat().st_size)},content=f)
+    return response.raise_for_status().json()
+
+def install(app,base):
+    folder=base/'shorts'
+    folder.mkdir(exist_ok=True,parents=True)
+    @contextmanager
+    def db():
+        with closing(sqlite3.connect(folder/'jobs.sqlite',timeout=15)) as c:
+            c.row_factory=sqlite3.Row
+            with c:yield c
+    with db() as c:
+        c.execute('CREATE TABLE IF NOT EXISTS clips(id TEXT PRIMARY KEY,kind,seed,state,meta,video,details)')
+        c.execute("CREATE UNIQUE INDEX IF NOT EXISTS variants ON clips(kind,seed) WHERE kind!='race'")
+        c.execute("UPDATE clips SET state='render' WHERE state='drawing'")
+        c.execute("UPDATE clips SET state='check',details='Проверьте YouTube Studio после перезапуска' WHERE state='sending'")
+    def path(key,kind):
+        return (base/'races' if kind=='race' else folder)/(key+'.mp4')
+    def guard(req):
+        if req.headers.get('x-stepp')!='shorts' or req.headers.get('sec-fetch-site')=='cross-site':raise HTTPException(403)
+    def missing():return [k for k in KEYS if not os.getenv(k)]
+    wake=threading.Event();stop=threading.Event()
+    def work():
+        while not stop.is_set():
+            with db() as c:
+                c.execute('BEGIN IMMEDIATE')
+                row=c.execute("SELECT * FROM clips WHERE state IN ('render','upload') ORDER BY state DESC,rowid LIMIT 1").fetchone()
+                if row:
+                    drawing=row['state']=='render'
+                    c.execute("UPDATE clips SET state=? WHERE id=?",('drawing' if drawing else 'sending',row['id']))
+            if not row:
+                wake.wait(5);wake.clear();continue
+            key=row['id'];file=path(key,row['kind']);video=None;info=''
+            state='error' if drawing else 'ready'
+            try:
+                if drawing:
+                    if shutil.disk_usage(folder).free<500*1024**2:raise ValueError()
+                    subprocess.run([sys.executable,str(ROOT/'render.py'),row['kind'],str(row['seed']),str(file)],check=True,timeout=600)
+                    state='ready'
+                else:
+                    meta=json.loads(row['meta'])
+                    if missing() or meta.pop('channel')!=os.environ['YT_CHANNEL_ID']:raise ValueError()
+                    with httpx.Client(timeout=180) as client:
+                        headers,name=access(client)
+                        when=meta['status'].get('publishAt')
+                        if when and datetime.fromisoformat(when)<=datetime.now(timezone.utc)+timedelta(minutes=1):
+                            raise ValueError()
+                        state='check'
+                        result=send(client,file,meta,headers)
+                        video=result['id']
+                        status=result.get('status',{})
+                        info=name+' · '+status.get('privacyStatus','?')+' '+status.get('publishAt','')
+                        state='sent'
+            except Exception as exc:
+                logging.warning('Shorts job %s failed (%s)',key,type(exc).__name__)
+                info={'check':'Проверь YouTube Studio перед повтором','ready':'Проверь подключение канала и время','error':'Ошибка рендера'}[state]
+                if isinstance(exc,httpx.HTTPStatusError):info+=' · HTTP '+str(exc.response.status_code)
+            with db() as c:c.execute('UPDATE clips SET state=?,video=?,details=? WHERE id=?',(state,video,info,key))
+    prev=app.router.lifespan_context
+    @asynccontextmanager
+    async def lifespan(instance):
+        async with prev(instance) as state:
+            threading.Thread(target=work,daemon=True).start()
+            try:yield state
+            finally:stop.set();wake.set()
+    app.router.lifespan_context=lifespan
+    @app.get('/shorts/')
+    def panel():return FileResponse(ROOT/'index.html')
+    @app.get('/api/shorts')
+    def clips():
+        with db() as c:rows=[dict(r) for r in c.execute('SELECT id,kind,seed,state,video,details FROM clips ORDER BY rowid DESC')]
+        seen={r['id'] for r in rows}
+        with closing(sqlite3.connect(base/'races'/'queue.db')) as c:
+            for key,seed in c.execute("SELECT id,seed FROM jobs WHERE state='ready' ORDER BY rowid DESC"):
+                if key not in seen:rows.append(dict(id=key,kind='race',seed=seed,state='ready'))
+        for r in rows:r['title']=TITLES[r['kind']]+' #Shorts'
+        return dict(rows=rows,missing=missing())
+    @app.post('/api/shorts')
+    def make(b:Make,request:Request):
+        guard(request)
+        with db() as c:
+            c.execute('BEGIN IMMEDIATE')
+            if c.execute("SELECT count(*) FROM clips WHERE state='render'").fetchone()[0]>=20:raise HTTPException(409,'Очередь занята')
+            c.execute("INSERT OR IGNORE INTO clips VALUES(?,?,?,'render',NULL,NULL,'')",(uuid.uuid4().hex,b.kind,b.seed))
+            c.execute("UPDATE clips SET state='render',details='' WHERE kind=? AND seed=? AND state='error'",(b.kind,b.seed))
+        wake.set();return {'ok':True}
+    @app.get('/api/shorts/{key}/file')
+    def download(key:uuid.UUID):
+        file=path(key.hex,'short')
+        if not file.is_file():raise HTTPException(404)
+        return FileResponse(file,media_type='video/mp4')
+    @app.post('/api/shorts/channel')
+    def channel(request:Request):
+        guard(request)
+        if missing():raise HTTPException(409,'Настрой OAuth и пароль панели')
+        try:
+            with httpx.Client(timeout=15) as client:return {'name':access(client)[1],'id':os.environ['YT_CHANNEL_ID']}
+        except Exception:raise HTTPException(409,'Не удалось подтвердить канал. Проверь OAuth и ID.')
+    @app.post('/api/shorts/{key}/publish')
+    def publish(key:uuid.UUID,b:Publish,request:Request):
+        guard(request)
+        if missing() or b.channel!=os.environ['YT_CHANNEL_ID']:raise HTTPException(409,'Проверь канал')
+        if not b.title.strip() or any(x in b.title+b.description for x in '<>') or len(b.description.encode())>5000:raise HTTPException(422,'Проверь название и описание')
+        status={'privacyStatus':'public' if b.visibility=='public' else 'private','selfDeclaredMadeForKids':b.kids}
+        if b.visibility=='schedule':
+            if not b.when or not b.when.tzinfo or b.when<datetime.now(timezone.utc)+timedelta(minutes=5):raise HTTPException(422,'Выбери время минимум через 5 минут')
+            status['publishAt']=b.when.astimezone(timezone.utc).isoformat()
+        meta=json.dumps(dict(channel=b.channel,snippet=dict(title=b.title.strip(),description=b.description,categoryId='24'),status=status))
+        with db() as c:
+            c.execute('BEGIN IMMEDIATE')
+            r=c.execute('SELECT kind,state FROM clips WHERE id=?',(key.hex,)).fetchone()
+            if not r:
+                with closing(sqlite3.connect(base/'races'/'queue.db')) as races:
+                    race=races.execute("SELECT seed FROM jobs WHERE id=? AND state='ready'",(key.hex,)).fetchone()
+                if not race or not path(key.hex,'race').exists():raise HTTPException(404)
+                c.execute("INSERT INTO clips VALUES(?,'race',?,'ready',NULL,NULL,'')",(key.hex,race[0]))
+            if not c.execute("UPDATE clips SET state='upload',meta=?,details='' WHERE id=? AND state='ready'",(meta,key.hex)).rowcount:raise HTTPException(409,'Ролик уже отправлен или занят')
+        wake.set();return {'ok':True}
+    @app.get('/api/shorts/setup')
+    def setup():return FileResponse(ROOT/'connect_youtube.py',filename='connect_youtube.py')

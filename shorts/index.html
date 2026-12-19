@@ -1,0 +1,91 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Shorts · Steppe Studio</title>
+<style>
+*{box-sizing:border-box}body{background:#0e1014;color:#f2f4fa;margin:auto;max-width:1040px;padding:20px;font:16px system-ui;color-scheme:dark}
+nav,section,.grid{display:flex;gap:12px;flex-wrap:wrap;align-items:center}nav{justify-content:space-between}a{color:#88edcb;text-decoration:none}
+h1{letter-spacing:-2px;font-size:44px;margin:24px 0 0}h2{margin-top:26px}p,small{color:#b6bed0;line-height:1.5}
+article,details,dialog{padding:18px;border:1px solid #343945;border-radius:20px;background:#191d25;color:white}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));align-items:stretch}
+input,select,button,textarea{background:#282f3b;color:white;border-radius:12px;border:1px solid #40495a;padding:12px;font:inherit;max-width:100%}button,summary{cursor:pointer}
+button{background:#a4f5d7;color:#092a22;border:0;font-weight:700}button:disabled{opacity:.5}article button{width:100%}b{display:block;margin:8px 0}
+dialog{width:min(460px,96vw);max-height:94dvh}dialog::backdrop{background:#000b}
+dialog input,textarea,select{width:100%;margin:5px 0 14px}video{display:block;margin:auto;height:32dvh;max-width:100%;border-radius:12px}
+#msg,#err{color:#ffc56b;overflow-wrap:anywhere}code{color:#a4f5d7;overflow-wrap:anywhere}#list article{display:flex;flex-direction:column;justify-content:space-between}
+</style>
+<nav><a href="/">← Steppe Studio</a><a href="/race/">Neon Rush ↗</a></nav>
+<h1>Shorts</h1><p>9 секунд на решение · 3 секунды на ответ · 720 × 1280</p>
+<section>Вариант <input type="number" id="seed" min="1" max="999999" value="27" style="width:123px"><button id="next">↻ Другой</button></section>
+<br><div class="grid" id="formats"></div>
+<h2>YouTube</h2>
+<details id="setup"><summary>Как подключить канал</summary><p>На компьютере открой <a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank">Google Cloud</a>, включи YouTube Data API v3. Настрой экран согласия, добавь свой аккаунт в тестовые пользователи, если проект в режиме тестирования. Создай OAuth-клиент «Компьютерное приложение» и сохрани его JSON рядом с <a href="/api/shorts/setup">connect_youtube.py</a> под именем client_secret.json.</p>
+<p>В этой папке выполни команды в терминале Windows с установленным Python.</p><code>py -m pip install google-auth-oauthlib requests<br>py connect_youtube.py</code>
+<p>Выбери свой канал в Google. Перенеси четыре значения из youtube.env в переменные стека Portainer. Установи ADMIN_PASS, если он пустой. Сохрани изменения и обнови стек. Файлы с ключами храни в закрытом месте. Не отправляй их в чат и не добавляй в GitHub.</p></details>
+<p id="msg" role="status"></p><button id="check">Проверить канал</button>
+<h2>Мои ролики</h2><div class="grid" id="list"></div>
+<dialog id="panel"><nav><b id="name"></b><button id="closeBtn">Закрыть</button></nav>
+<video id="video" controls playsinline></video><p><a id="download" download>Скачать MP4</a></p>
+<form id="form">
+<label>Заголовок<input id="title" required maxlength="100"></label>
+<label>Описание<textarea id="description" maxlength="1500"></textarea></label>
+<label>Аудитория<select id="kids" required><option value="">Выбери аудиторию</option><option value="no">Не для детей</option><option value="yes">Для детей</option></select></label>
+<label>Доступ<select id="mode"><option value="private">Только мне</option><option value="schedule">Опубликовать по расписанию</option><option value="public">Опубликовать сейчас</option></select></label>
+<label hidden id="timeBox">Время на этом устройстве<input type="datetime-local" id="when"></label>
+<p id="target"></p><button id="send">Отправить в YouTube</button></form><p id="err" role="alert"></p></dialog>
+<script>
+const $=id=>document.getElementById(id),names={odd:'Найди отличие',track:'Где шар?',logic:'Логика',race:'Neon Rush'}
+const states={render:'В очереди',drawing:'Рендер',ready:'Готово',upload:'Ждёт загрузки',sending:'Отправка',sent:'Загружено',check:'Проверить вручную',error:'Ошибка'}
+let channel=null,selected,signature=''
+async function api(path='',body){
+ const r=await fetch('/api/shorts'+path,body?{method:'POST',headers:{'Content-Type':'application/json','X-Stepp':'shorts'},body:JSON.stringify(body)}:{cache:'no-store'})
+ const j=await r.json()
+ if(!r.ok)throw Error(typeof j.detail==='string'?j.detail:'Проверь данные')
+ return j
+}
+function el(parent,tag,value){const e=document.createElement(tag);e.textContent=value;parent.append(e);return e}
+$('next').onclick=()=>$('seed').value=1+Math.floor(Math.random()*999999)
+for(const [kind,copy] of Object.entries({odd:'Одно кольцо отличается от остальных.',track:'Следи за золотым шаром под стаканом.',logic:'Узнай значения фигур и реши пример.'})){
+ const card=el($('formats'),'article','');el(card,'b',names[kind]);el(card,'p',copy)
+ el(card,'button','Создать MP4').onclick=async()=>{try{await api('',{kind,seed:+$('seed').value});await refresh()}catch(e){$('msg').textContent=e.message}}
+}
+$('check').onclick=async()=>{channel=null;try{channel=await api('/channel',{});$('msg').textContent='Канал · '+channel.name+' · '+channel.id}catch(e){$('msg').textContent=e.message}}
+async function refresh(){
+ try{
+ const j=await api(),s=JSON.stringify(j)
+ if(signature===s)return
+ signature=s
+ if(j.missing.length)$('msg').textContent='Для отправки настрой '+j.missing.join(', ')
+ $('list').replaceChildren()
+ if(!j.rows.length)el($('list'),'p','Создай первый ролик или запусти заезд.')
+ for(const r of j.rows){
+  const card=el($('list'),'article','')
+  el(card,'b',names[r.kind]+' · № '+r.seed)
+  el(card,'p',states[r.state]+' '+(r.details||''))
+  if(r.video)el(card,'a','Открыть на YouTube ↗').href='https://youtu.be/'+encodeURIComponent(r.video)
+  if(['ready','sent','check'].includes(r.state))el(card,'button','Смотреть MP4').onclick=()=>openClip(r)
+ }
+ }catch(e){$('msg').textContent=e.message}
+}
+function openClip(r){
+ selected=r;$('form').reset();$('timeBox').hidden=true;$('err').textContent=''
+ $('name').textContent=names[r.kind]+' · № '+r.seed
+ $('video').src=$('download').href=r.kind==='race'?'/api/races/'+r.id:'/api/shorts/'+r.id+'/file'
+ $('download').download=r.kind+'-'+r.seed+'.mp4'
+ $('title').value=r.title;$('form').hidden=r.state!=='ready'
+ $('target').textContent=channel?'Канал · '+channel.name:'Сначала закрой окно и нажми «Проверить канал»'
+ $('send').disabled=!channel;$('panel').showModal()
+}
+$('mode').onchange=()=>{$('timeBox').hidden=$('mode').value!=='schedule'}
+$('closeBtn').onclick=()=>$('panel').close()
+$('panel').onclose=()=>$('video').pause()
+$('form').onsubmit=async e=>{
+ e.preventDefault()
+ const visibility=$('mode').value
+ if(!channel||!confirm($('mode').selectedOptions[0].text+' · '+channel.name+' · '+$('title').value+'?'))return
+ $('send').disabled=true
+ try{
+ await api('/'+selected.id+'/publish',{title:$('title').value,description:$('description').value,visibility,kids:$('kids').value==='yes',channel:channel.id,when:visibility==='schedule'?new Date($('when').value).toISOString():null})
+ $('panel').close();await refresh()
+ }catch(e){$('err').textContent=e.message;$('send').disabled=false}
+}
+refresh();setInterval(refresh,6000)
+</script></html>

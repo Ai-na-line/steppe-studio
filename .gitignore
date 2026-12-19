@@ -2,3 +2,5 @@
 data/
 __pycache__/
 *.pyc
+client_secret*.json
+youtube.env
