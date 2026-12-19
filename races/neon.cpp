@@ -10,7 +10,7 @@ float dot(V b)const{return x*b.x+y*b.y+z*b.z;}
 float sq(float a){return a*a;}
 V ice{28,194,255},pink{255,42,107},white{255,255,255},navy{6,13,40};
 V colors[]={{255,29,71},{0,211,255},{255,172,7},{61,255,108}};
-extern "C" void render(unsigned char*buf,float*o,int count,float cam,float ang,float yaw,float dist,int players,int theme){
+extern "C" void render(unsigned char*buf,float*o,int count,float cam,float ang,float yaw,float dist,int players,int theme,int finish){
 if(theme==1){ice={255,105,27};pink={255,44,129};navy={42,7,36};}if(theme==2){ice={20,255,182};pink={245,211,50};navy={0,32,35};}
 float ca=cos(ang),sa=sin(ang),u=cos(yaw),v=sin(yaw);
 V R{u,-v,0},U{v*ca,u*ca,sa},D{v*sa,u*sa,-ca},eye=V{0,cam,0}-D*dist;
@@ -23,7 +23,7 @@ for(int j=0;j<1280;j++)for(int i=0;i<720;i++){
  V c=(theme==2?V{2,68,71}:theme==1?V{84,19,64}:V{17,38,82})+ice*(.19f/(1+sq(b/50)))+V{8,14,27}*(1.f/(1+sq((p.x-90)/70)));
  if(int(k)%80<2||int(x+40)%80<2)c=c+ice*.065;
  if(x>230&&x<265&&int(k+abs(x-247)*.85)%160<12)c=ice*.6;
- if(y>=5400&&y<5458||y>=-58&&y<0)c=(int((p.x+290)/29)+int((y+58)/29))%2?white:navy;
+ if(y>=finish&&y<finish+58||y>=-58&&y<0)c=(int((p.x+290)/29)+int((y+58)/29))%2?white:navy;
  if(x>290)c=navy+ice*(.25f/(1+sq((x-300)/30)))+pink*(.33f/(1+sq((x-355)/12)));
  if(x>331&&x<346&&m<130)c=V{36,53,97};
  if(x>350&&x<354)c=pink;

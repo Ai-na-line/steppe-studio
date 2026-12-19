@@ -5,7 +5,7 @@ precision highp float;
 float sq(float a){return a*a;}
 V ice=V(28.,194.,255.),pink=V(255.,42.,107.),white=V(255.,255.,255.),navy=V(6.,13.,40.);
 V colors[4] = V[4](V(255.,29.,71.),V(0.,211.,255.),V(255.,172.,7.),V(61.,255.,108.));
-uniform float theme,ang,yaw,cam,dist;
+uniform float finish,theme,ang,yaw,cam,dist;
 uniform int count,players;
 uniform vec4 o[32];
 out vec4 frag;
@@ -21,7 +21,7 @@ V R=V(u,-v,0.),U=V(v*ca,u*ca,sa),D=V(v*sa,u*sa,-ca),eye=V(0.,cam,0.)-D*dist;
  V c=(theme>1.5?V(2,68,71):theme>.5?V(84,19,64):V(17.,38.,82.))+ice*(.19/(1.+sq(b/50.)))+V(8.,14.,27.)*(1./(1.+sq((p.x-90.)/70.)));
  if(int(k)%80<2||int(x+40.)%80<2)c=c+ice*.065;
  if(x>230.&&x<265.&&int(k+abs(x-247.)*.85)%160<12)c=ice*.6;
- if(y>=5400.&&y<5458.||y>=-58.&&y<0.)c=(int((p.x+290.)/29.)+int((y+58.)/29.))%2==1?white:navy;
+ if(y>=finish&&y<finish+58.||y>=-58.&&y<0.)c=(int((p.x+290.)/29.)+int((y+58.)/29.))%2==1?white:navy;
  if(x>290.)c=navy+ice*(.25/(1.+sq((x-300.)/30.)))+pink*(.33/(1.+sq((x-355.)/12.)));
  if(x>331.&&x<346.&&m<130)c=V(36.,53.,97.);
  if(x>350.&&x<354.)c=pink;
@@ -81,7 +81,7 @@ V R=V(u,-v,0.),U=V(v*ca,u*ca,sa),D=V(v*sa,u*sa,-ca),eye=V(0.,cam,0.)-D*dist;
  float fog=clamp((y-cam-480.)/1500.,0.,.78);c=c*(1.-fog)+V(24.,57.,110.)*fog;
 frag=vec4(c/255.,1.); }`;
 const $=id=>document.getElementById(id),film=$('film'),ctx=film.getContext('2d'),stage=document.createElement('canvas'),msg=$('status'),seek=$('seek'),save=$('save'),btn=$('exportBtn'),pal=['#ff3459','#27dcff','#ffbd26','#4cff94'];
-let gl,pr,theme=0,num=4,dur=15,hist,pins,t=0,playing=false,busy=false,start,ac,dest,master,muted=false,rec,events,ix,beat,link;
+let finish,gl,pr,theme=0,num=4,dur=15,hist,pins,t=0,playing=false,busy=false,start,ac,dest,master,muted=false,rec,events,ix,beat,link;
 stage.width=720;stage.height=1280;
 function init(){
 gl=stage.getContext('webgl2',{alpha:false});if(!gl)throw Error('WebGL 2');
@@ -90,14 +90,15 @@ for(let [type,src] of [[gl.VERTEX_SHADER,'#version 300 es\nvoid main(){gl_Positi
 let sh=gl.createShader(type);gl.shaderSource(sh,src);gl.compileShader(sh);if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(sh));gl.attachShader(pr,sh)}
 gl.linkProgram(pr);if(!gl.getProgramParameter(pr,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(pr));gl.useProgram(pr)}
 try{init()}catch(e){console.error(e);gl=null;$('info').textContent='2D · 720 × 1280'}
-function sim(){({pins,hist,events}=simulate(+$('seed').value,num))}
+function sim(){({finish,pins,hist,events}=simulate(+$('seed').value,num,dur))
+ $('trackInfo').textContent=({10:6,15:10,30:24}[dur])+' рядов · '+pins.length+' препятствий'}
 const intro=()=>$('intro').checked?2:0,span=()=>dur-intro()-1.8,clock=n=>'00:'+String(Math.floor(n)).padStart(2,'0')
 function draw(){
-let a=Math.max(0,Math.min(1,(t-intro())/span())),n=Math.round(a*(hist.length-1)),h=hist[n],ys=h.map(p=>p[1]),lead=Math.max(...ys),cam=Math.min(5130,lead*.55+ys.reduce((a,b)=>a+b)/num*.45+85+155*Math.max(0,1-n/70)),objects=h.map(([x,y])=>[x,y,30,0]);
-for(let [x,y,r,m,f] of pins)if(Math.abs(y-cam)<1700)objects.push([x+m*Math.sin(n/15+f),y,r,m]);
+let a=Math.max(0,Math.min(1,(t-intro())/span())),n=Math.round(a*(hist.length-1)),h=hist[n],ys=h.map(p=>p[1]),lead=Math.max(...ys),cam=Math.min(finish-270,lead*.55+ys.reduce((a,b)=>a+b)/num*.45+85+155*Math.max(0,1-n/70)),objects=h.map(([x,y])=>[x,y,30,0]);
+for(let [x,y,r,m,f,orbit] of pins)if(Math.abs(y-cam)<1700)objects.push([x+m*Math.sin(n/15+f),y+orbit*Math.cos(n/15+f),r,m]);
 if(gl){
 let loc=k=>gl.getUniformLocation(pr,k);
-for(let [k,v] of Object.entries({cam,theme,ang:.65+.14*Math.cos(t*1.05),yaw:.108*Math.sin(n*.017),dist:1090-100*Math.cos(t*1.53)}))gl.uniform1f(loc(k),v);
+for(let [k,v] of Object.entries({finish,cam,theme,ang:.65+.14*Math.cos(t*1.05),yaw:.108*Math.sin(n*.017),dist:1090-100*Math.cos(t*1.53)}))gl.uniform1f(loc(k),v);
 gl.uniform1i(loc('count'),objects.length);gl.uniform1i(loc('players'),num);gl.uniform4fv(loc('o[0]'),objects.flat());gl.viewport(0,0,720,1280);gl.drawArrays(gl.TRIANGLES,0,3);ctx.drawImage(stage,0,0)
 }else{
 const neon=['#38e1ff','#ff8138','#23fbc4'][theme],base=['#152f60','#532449','#064657'][theme],dark='#060d23';
@@ -112,17 +113,17 @@ quad(-290,j*100,580,2,'#ffffff10');
 for(let k of [-1,1]){
 quad(k*290,j*100,k*30,99,'#344e84');quad(k*290,j*100,k*6,100,neon);quad(k*303,j*100,k*12,80,j%4?neon:'#ff4678');
 if(!(j%3))for(let q of [0,19]){let [x,y,z]=project(k*250,j*100+q);ctx.strokeStyle=neon;ctx.lineWidth=4*z;ctx.beginPath();ctx.moveTo(x-11*z,y);ctx.lineTo(x,y-10*z);ctx.lineTo(x+11*z,y);ctx.stroke()}}}
-for(let y of [0,5400])if(Math.abs(y-cam)<1500)for(let i=0;i<20;i++)for(let j=0;j<2;j++)quad(i*29-290,y+j*29,30,30,(i+j)%2?'white':dark);
+for(let y of [0,finish])if(Math.abs(y-cam)<1500)for(let i=0;i<20;i++)for(let j=0;j<2;j++)quad(i*29-290,y+j*29,30,30,(i+j)%2?'white':dark);
 objects.forEach(([x,y,r,m],i)=>{if(y-cam< -610||y-cam>1500)return;let [u,v,z]=project(x,y);r*=z;let c=i<num?pal[i]:m?'#ff4585':neon;ctx.shadowBlur=32;ctx.shadowColor=c;circle(u,v,r,c,r*.74);ctx.shadowBlur=0;
 if(i<num){let trail=ctx.createLinearGradient(u,v,u,v+4*r);trail.addColorStop(0,c+'af');trail.addColorStop(1,c+'00');ctx.fillStyle=trail;ctx.fillRect(u-r*.54,v,r*1.08,4*r);v-=r*.62;
 let g=ctx.createRadialGradient(u-r*.36,v-r*.6,1,u,v,r);g.addColorStop(0,'white');g.addColorStop(.4,c);g.addColorStop(.92,c);g.addColorStop(1,dark);circle(u,v,r,g);circle(u,v+r*.11,r*.86,dark,r*.57);for(let k of [-1,1]){ctx.shadowBlur=10;ctx.shadowColor=c;circle(u+r*.31*k,v+r*.09,r*.12,'white',r*.28);ctx.shadowBlur=0}}
 else{for(let j=1;j<22;j+=2)circle(u,v-j*z,r,j===11||j>18?c:dark,r*.75);circle(u,v-22*z,r*.87,base,r*.66);circle(u,v-23*z,r*.53,c,r*.38);circle(u,v-23*z,r*.38,dark,r*.26)}})}
 function box(x,y,w,l,color){ctx.fillStyle=color;ctx.beginPath();ctx.roundRect(x,y,w,l,26);ctx.fill()}
 function title(s,y,k,c='white'){ctx.textAlign='center';ctx.fillStyle=c;ctx.font='900 '+k+'px Arial';ctx.fillText(s,360,y)}
-box(70,64,580,83,'#080f25eb');title('NEON RUSH    /    '+Math.min(100,Math.round(lead/54))+'%',108,27);box(95,122,530,7,'#414864');
-ys.forEach((y,i)=>box(88+530*Math.min(y/5400,1),117,16,16,pal[i]));
+box(70,64,580,83,'#080f25eb');title('NEON RUSH    /    '+Math.min(100,Math.round(lead*100/finish))+'%',108,27);box(95,122,530,7,'#414864');
+ys.forEach((y,i)=>box(88+530*Math.min(y/finish,1),117,16,16,pal[i]));
 if(t<intro()){box(74,265,572,185,'#080f25ed');title('КТО ПЕРВЫЙ?',333,52);h.forEach((_,i)=>box(333+95*(i-(num-1)/2),365,54,54,pal[i]));title(Math.ceil((2-t)*1.5),590,100)}
-if(a===1){let w=ys.indexOf(lead);for(let j=0;j<95;j++)box((j*317+Math.sin(t*3+j)*45)%720,((t-dur+1.8)*(300+j%12*33)+j*17)%1500-200,8,18,pal[j%4]);box(64,490,592,235,'#080f25f5');title('ПОБЕДИТЕЛЬ',570,42);title(['КРАСНЫЙ','ГОЛУБОЙ','ЖЁЛТЫЙ','ЗЕЛЁНЫЙ'][w],671,78,pal[w])}
+if(a===1&&t<dur-1.2)title("ФОТОФИНИШ",920,39);else if(a===1){let w=ys.indexOf(lead);for(let j=0;j<95;j++)box((j*317+Math.sin(t*3+j)*45)%720,((t-dur+1.8)*(300+j%12*33)+j*17)%1500-200,8,18,pal[j%4]);box(64,740,592,235,'#080f25f5');title('ПОБЕДИТЕЛЬ',820,42);title(['КРАСНЫЙ','ГОЛУБОЙ','ЖЁЛТЫЙ','ЗЕЛЁНЫЙ'][w],921,78,pal[w])}
 seek.value=t;$('now').textContent=clock(t)}
 function audio(){if(!ac){ac=new AudioContext();dest=ac.createMediaStreamDestination();master=ac.createGain();master.connect(ac.destination)}ac.resume();master.gain.value=muted?0:1}
 function tone(f,g,len,bend=0){
@@ -157,7 +158,7 @@ async function refresh(){
  let rows=await res.json(),list=$('jobs');list.replaceChildren()
  for(let r of rows){
  let div=document.createElement('div');div.className='split';div.style.cssText='font-size:12px;margin-bottom:8px'
- div.textContent='#'+r.seed+' · '+r.duration+'с'
+ div.textContent='#'+r.seed+' · '+r.duration+' с · '
  if(r.state==='ready'){let link=document.createElement('a');link.href='/api/races/'+r.id;link.textContent='Скачать MP4';div.append(link)}
  else div.append(document.createTextNode(r.state==='rendering'?r.progress+'%':r.state==='queued'?'В очереди':'Ошибка'))
  if(r.state!=='rendering'){

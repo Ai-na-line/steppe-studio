@@ -5,9 +5,9 @@ import sys,json
 from pathlib import Path
 root=Path(__file__).resolve().parent
 seed,num,theme,duration,intro,music=map(int,sys.argv[1:])
-data=json.loads(subprocess.check_output(['node','-e','console.log(JSON.stringify(require(process.argv[1])(+process.argv[2],+process.argv[3])))',str(root/'web/sim.js'),str(seed),str(num)]))
+data=json.loads(subprocess.check_output(['node','-e','console.log(JSON.stringify(require(process.argv[1])(+process.argv[2],+process.argv[3],+process.argv[4])))',str(root/'web/sim.js'),str(seed),str(num),str(duration)]))
 C=['#ff3273','#27ddff','#ffc229','#65fc92']
-F=5400
+F=data['finish']
 N=duration*30
 start=intro*60
 end=N-54
@@ -16,7 +16,7 @@ def sample(frame):return min(1,max(0,(frame-start)/(end-start)))*(len(raw)-1)
 hist=[raw[round(sample(i))] for i in range(N)]
 win=max(range(num),key=lambda i:hist[end][i][1])
 pins=data['pins']
-def pos(p,t):return p[0]+p[3]*sin(t*4+p[4]),p[1]
+def pos(p,t):return p[0]+p[3]*sin(t*4+p[4]),p[1]+p[5]*cos(t*4+p[4])
 hits=[(int((end-start)*sec*60/(len(raw)-1)),i,0,0) for sec,i in data['events']]
 np.random.seed(seed)
 S=44100;mix=np.zeros(int(S*N/30))
@@ -41,15 +41,15 @@ fonts={i:ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.tt
 def label(x,y,a,k,c='white'):d.text((x,y),a,font=fonts[k],fill=c,anchor='mm')
 import ctypes as ct
 render=ct.CDLL(str(root/"neon.so")).render
-render.argtypes=[ct.c_void_p,ct.c_void_p,ct.c_int]+[ct.c_float]*4+[ct.c_int]*2
+render.argtypes=[ct.c_void_p,ct.c_void_p,ct.c_int]+[ct.c_float]*4+[ct.c_int]*3
 arr=np.empty((1280,720,3),np.uint8)
 proc=subprocess.Popen('ffmpeg -loglevel error -y -f rawvideo -pix_fmt rgb24 -s 720x1280 -r 30 -i - -i beat.wav -c:v libx264 -threads 2 -preset veryfast -crf 17 -pix_fmt yuv420p -c:a aac -movflags +faststart NeonRace_3D.mp4'.split(),stdin=subprocess.PIPE)
 for frame in range(N):
- n=sample(frame)/2;h=hist[frame];lead=max(y for x,y in h);cam=min(lead-45+235*max(0,1-n/50),F-220)
+ n=round(sample(frame))/2;h=hist[frame];lead=max(y for x,y in h);cam=min(lead-45+235*max(0,1-n/50),F-220)
  objs=np.array([[x,y,30,0] for x,y in h]+[[*pos(p,n/30),p[2],p[3]] for p in pins if abs(p[1]-cam)<1700],np.float32)
  center=sum(y for x,y in h)/num
- cam=min(.55*lead+.45*center+85+155*max(0,1-n/35),F-80)
- render(arr.ctypes.data,objs.ctypes.data,len(objs),cam,.65+.14*cos(frame*.035),.108*sin(n*.034),1090-100*cos(frame*.051),num,theme)
+ cam=min(.55*lead+.45*center+85+155*max(0,1-n/35),F-270)
+ render(arr.ctypes.data,objs.ctypes.data,len(objs),cam,.65+.14*cos(frame*.035),.108*sin(n*.034),1090-100*cos(frame*.051),num,theme,F)
  im=Image.fromarray(arr);d=ImageDraw.Draw(im)
  d.rounded_rectangle((46,56,674,166),27,'#070e27',outline='#28639b',width=2)
  label(200,94,'NEON  /  RUSH',30);label(572,94,str(min(100,int(lead/F*100)))+' %',23,'#6ef6ee')
@@ -62,12 +62,14 @@ for frame in range(N):
   for i in range(num):
    a=int(360+(i-(num-1)/2)*98);d.ellipse((a-26,378,a+26,430),C[i]);label(a,404,str(i+1),23,'#080f25')
   label(360,567,str(3-frame//20),90)
- elif frame>=end:
+ elif end<=frame<end+18:
+  label(360,920,'ФОТОФИНИШ',39)
+ elif frame>=end+18:
   for j in range(105):
    a=(j*317+sin(n*.1+j)*45)%720;b=((frame-end)*(9+j%12)-j*7)%1700-320
    d.rectangle((a,b,a+7,b+14),C[j%4])
-  d.rounded_rectangle((72,495,648,770),35,'#080f25',outline=C[win],width=4)
-  label(360,560,'ПОБЕДИТЕЛЬ',39);label(360,675,'№ '+str(win+1),90,C[win])
+  d.rounded_rectangle((72,740,648,1015),35,'#080f25',outline=C[win],width=4)
+  label(360,805,'ПОБЕДИТЕЛЬ',39);label(360,920,'№ '+str(win+1),90,C[win])
  if frame%15==0:print(frame*100//N,flush=True)
  proc.stdin.write(im.tobytes())
 proc.stdin.close();sys.exit(proc.wait())
