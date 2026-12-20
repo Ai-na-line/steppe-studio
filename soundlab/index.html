@@ -1,0 +1,33 @@
+<!doctype html><html lang=ru><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Steppe Music</title>
+<style>
+*{box-sizing:border-box}body{background:#101117;color:#fff;font:16px system-ui;max-width:760px;margin:auto;padding:24px;color-scheme:dark}a{color:#98edd3}h1{font-size:42px;letter-spacing:-2px}section,article{padding:20px;background:#20222d;border-radius:18px;margin:14px 0}select,input,audio,button{display:block;width:100%;margin:10px 0;padding:12px;border-radius:12px;border:none;font:inherit}audio{padding:0}button{background:#98edd3;color:#092921;font-weight:bold;cursor:pointer}p,small{color:#bdc2da}article a{margin-right:16px}
+</style>
+<a href="/">← Steppe Studio</a><h1>Steppe Music</h1>
+<section><label>Композиция<select id=s></select></label><div id=opts hidden><label>Вариант исполнения<input type=number id=seed min=1 max=999999 value=25></label><label>Дополнительные ноты<input id=v type=range min=0 max=100 value=65></label><small>Вариации с 0:48 по 1:15 · три отдельные партии</small></div><button id=b disabled>Создать на сервере</button><p id=msg role=status></p></section>
+<h2>Моя музыка</h2><div id=list></div>
+<script>
+const $=id=>document.getElementById(id),s=$('s'),b=$('b'),msg=$('msg')
+let last=''
+s.onchange=()=>$('opts').hidden=s.selectedIndex<7
+async function refresh(){
+try{
+const data=await (await fetch('/api/music',{cache:'no-store'})).json()
+if(!s.length){for(const t of data.tracks)s.add(new Option(t.replaceAll('_',' '),t));s.value='Amberlight_Air';s.onchange();b.disabled=false}
+if(!data.jobs.length)$('list').textContent='Здесь появятся готовые треки.'
+for(const j of data.jobs){
+let a=$(j.id)
+if(!a){if(!$('list').children.length)$('list').replaceChildren();a=document.createElement('article');a.id=j.id;$('list').append(a)}
+if(a.dataset.state===j.state)continue
+a.dataset.state=j.state
+const url='/api/music/'+j.id+'/',parts=data.tracks.indexOf(j.song)>=7
+a.textContent=j.song.replaceAll('_',' ')+(parts?' · № '+j.seed+' · '+Math.round(j.variation*100)+'%':'')
+if(j.state==='ready'){
+let player=new Audio(url+'mp3');player.controls=true;player.preload='none';a.append(player)
+for(const ext of parts?['mp3','zip']:['mp3']){let l=document.createElement('a');l.href=url+ext;l.download=j.song+'.'+ext;l.textContent=ext==='mp3'?'Скачать MP3':'Партии WAV · ZIP';a.append(l)}
+}else a.append(' — '+({queued:'В очереди',running:'Создаётся',error:'Ошибка, повторите запуск'})[j.state])
+}
+if(data.jobs.length&&last!==data.jobs[0].id){last=data.jobs[0].id;$('list').prepend($(last))}
+}catch{msg.textContent='Нет связи с сервером'}}
+b.onclick=async()=>{b.disabled=true;try{const r=await fetch('/api/music',{method:'POST',headers:{'Content-Type':'application/json','X-Stepp':'music'},body:JSON.stringify({song:s.value,seed:+$('seed').value,variation:$('v').value/100})});msg.textContent=r.ok?((await r.json()).existing?'Уже в списке':'Добавлено в очередь'):r.status===409?'Очередь заполнена':'Проверьте параметры';await refresh()}catch{msg.textContent='Ошибка связи'}finally{b.disabled=false}}
+refresh();setInterval(refresh,5000)
+</script></html>

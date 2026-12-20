@@ -903,3 +903,6 @@ install_races(app, DATA.parent / "races")
 
 from shorts.api import install as install_shorts
 install_shorts(app, DATA.parent)
+
+from soundlab.api import install as install_music
+install_music(app, DATA.parent)
