@@ -1,14 +1,18 @@
-"""Steppe Studio — панель конвейера YouTube-роликов.
+"""Steppe Studio v4 — панель конвейера YouTube-роликов.
 
-Этапы: 1 Поиск -> 2 Сводка -> 3 Сценарий -> 4 Кадры (Flow, вручную) -> 5 Озвучка -> 6 Монтаж.
-Текстовая работа — Gemini API (бесплатный лимит), озвучка — edge-tts, монтаж — FFmpeg.
+Этапы: 1 Поиск -> 2 Сводка -> 3 Сценарий (+ редактура) -> 4 Кадры -> 5 Анимация -> 6 Озвучка -> 7 Монтаж.
+Текст: Claude (Anthropic) и Gemini — каждый там, где он сильнее, с автоматической подменой при сбое
+(studio/llm.py). Озвучка — edge-tts, монтаж — FFmpeg. Автопилот проводит проект через все этапы.
 """
 import asyncio
+import inspect
 import json
+import math
 import os
 import re
 import shutil
 import subprocess
+import threading
 import time
 import uuid
 from pathlib import Path
@@ -18,18 +22,18 @@ import httpx
 from fastapi import BackgroundTasks, FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
+from studio import llm, smart
+from studio.llm import GEMINI_KEY, post_retry
+
+VERSION = "4.0"
 BASE = Path(__file__).parent
-DATA = Path(os.getenv("DATA_DIR", BASE / "data")) / "projects"
+ROOT_DATA = Path(os.getenv("DATA_DIR", BASE / "data"))
+DATA = ROOT_DATA / "projects"
 DATA.mkdir(parents=True, exist_ok=True)
 
 YT_KEY = os.getenv("YOUTUBE_API_KEY", "")
-GEMINI_KEY = os.getenv("GEMINI_API_KEY", "")
-GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
-# Запасные модели: если основная перегружена (503) или недоступна (404), пробуем по очереди
-GEMINI_FALLBACKS = [m.strip() for m in os.getenv(
-    "GEMINI_FALLBACK_MODELS", "gemini-flash-latest,gemini-3.5-flash").split(",") if m.strip()]
 # Кадры: "nano_banana" (Gemini API, платно) или "hermes" (Hermes на Asustor → подписка ChatGPT)
 IMAGE_PROVIDER = os.getenv("IMAGE_PROVIDER", "nano_banana").strip().lower()
 HERMES_URL = os.getenv("HERMES_URL", "http://192.168.10.241:8642").rstrip("/")
@@ -38,6 +42,8 @@ HERMES_MODEL = os.getenv("HERMES_MODEL", "hermes-agent")
 # Адрес Steppe Studio, по которому Hermes отправит готовую картинку
 STUDIO_URL = os.getenv("STUDIO_URL", "http://192.168.10.241:8081").rstrip("/")
 IMAGE_MODEL = os.getenv("IMAGE_MODEL", "gemini-3.1-flash-image")  # Nano Banana 2
+# Оценка цены одного кадра Nano Banana (для бюджета автопилота и учёта расходов)
+IMAGE_PRICE_USD = float(os.getenv("IMAGE_PRICE_USD", "0.05")) if IMAGE_PROVIDER != "hermes" else 0.0
 VEO_MODEL = os.getenv("VEO_MODEL", "veo-3.1-fast-generate-preview")
 VEO_RESOLUTION = os.getenv("VEO_RESOLUTION", "720p")
 VEO_PRICE_PER_SEC = float(os.getenv("VEO_PRICE_PER_SEC", "0.10"))  # для оценки стоимости
@@ -46,6 +52,13 @@ CHANNEL_ANGLE = os.getenv(
     "Steppe Chronicles — история Великой степи глазами степняков: кочевники, ханства, "
     "битвы. Кинематографично, точно, с уважением к фактам.",
 )
+# Редактура сценария второй моделью сразу после черновика (1 — да, 0 — нет)
+SCRIPT_REVIEW = os.getenv("SCRIPT_REVIEW", "1").strip() not in ("0", "false", "no", "")
+# Плавный наезд/панорама на статичных кадрах вместо «замороженной» картинки
+KEN_BURNS = os.getenv("KEN_BURNS", "1").strip() not in ("0", "false", "no", "")
+# Громкость YouTube: −14 LUFS
+LOUDNORM = "loudnorm=I=-14:TP=-1.5:LRA=11"
+VOICE_RATE = os.getenv("VOICE_RATE", "+0%")
 
 VOICES = {
     "en": ("English", "en-US-ChristopherNeural"),
@@ -89,17 +102,30 @@ async def basic_auth(request, call_next):
 @app.get("/healthz")
 def healthz():
     # только «задано / не задано», сами ключи не показываются
-    return {"ok": True, "image_provider": IMAGE_PROVIDER, "hermes_key_set": bool(HERMES_API_KEY),
-            "hermes_key_len": len(HERMES_API_KEY), "gemini_key_set": bool(GEMINI_KEY),
-            "youtube_key_set": bool(YT_KEY), "studio_url": STUDIO_URL, "hermes_url": HERMES_URL}
+    return {"ok": True, "version": VERSION, "image_provider": IMAGE_PROVIDER,
+            "hermes_key_set": bool(HERMES_API_KEY), "gemini_key_set": bool(GEMINI_KEY),
+            "claude_key_set": llm.claude_ready(), "youtube_key_set": bool(YT_KEY),
+            "text": llm.describe(), "studio_url": STUDIO_URL, "hermes_url": HERMES_URL,
+            "active_jobs": len(ACTIVE)}
 
 
 app.mount("/files", StaticFiles(directory=str(DATA)), name="files")
 
 
 # ---------- хранилище ----------
+# Один замок на проект: фоновые задачи разных этапов больше не затирают записи друг друга,
+# а запись через временный файл не оставит битый project.json при сбое питания NAS.
+_LOCKS: dict[str, threading.RLock] = {}
+_LOCKS_GUARD = threading.Lock()
+
+
+def _lock(pid: str) -> threading.RLock:
+    with _LOCKS_GUARD:
+        return _LOCKS.setdefault(pid, threading.RLock())
+
+
 def pdir(pid: str) -> Path:
-    if not re.fullmatch(r"[a-f0-9]{8}", pid):
+    if not re.fullmatch(r"[a-f0-9]{8}", pid or ""):
         raise HTTPException(400, "bad id")
     d = DATA / pid
     if not d.exists():
@@ -111,70 +137,122 @@ def load(pid: str) -> dict:
     p = json.loads((pdir(pid) / "project.json").read_text("utf-8"))
     for st in STAGES:
         p["status"].setdefault(st, {"state": "todo", "msg": ""})
+    p.setdefault("assets", {}).setdefault("images", {})
+    p["assets"].setdefault("voice", {})
     return p
 
 
+def _write(path: Path, data: dict):
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), "utf-8")
+    os.replace(tmp, path)
+
+
 def save(p: dict):
-    p["updated"] = time.time()
-    (DATA / p["id"] / "project.json").write_text(
-        json.dumps(p, ensure_ascii=False, indent=2), "utf-8"
-    )
+    with _lock(p["id"]):
+        p["updated"] = time.time()
+        _write(DATA / p["id"] / "project.json", p)
+
+
+def mutate(pid: str, fn) -> dict:
+    """Атомарно: прочитать свежий проект, изменить функцией fn, записать."""
+    with _lock(pid):
+        p = load(pid)
+        fn(p)
+        save(p)
+        return p
 
 
 def set_status(pid, stage, state, msg=""):
-    p = load(pid)
-    p["status"][stage] = {"state": state, "msg": msg, "t": time.time()}
-    save(p)
+    def f(p):
+        p["status"][stage] = {"state": state, "msg": msg, "t": time.time()}
+    mutate(pid, f)
 
 
 def log(pid, text):
-    p = load(pid)
-    p.setdefault("log", []).append(f"{time.strftime('%H:%M:%S')} {text}")
-    p["log"] = p["log"][-60:]
-    save(p)
+    def f(p):
+        p.setdefault("log", []).append(f"{time.strftime('%H:%M:%S')} {text}")
+        p["log"] = p["log"][-80:]
+    mutate(pid, f)
 
 
-# ---------- внешние API ----------
-RETRY_CODES = {429, 500, 502, 503, 504}
+def add_cost(pid: str, kind: str, provider: str, model: str, usd: float, note: str = ""):
+    """Журнал расходов проекта: видно, во что обошёлся ролик и на каком этапе."""
+    if not usd and provider not in ("claude", "gemini"):
+        return
+
+    def f(p):
+        p.setdefault("costs", []).append({"t": time.time(), "kind": kind, "provider": provider,
+                                          "model": model, "usd": round(usd or 0, 4), "note": note})
+        p["costs"] = p["costs"][-400:]
+    mutate(pid, f)
 
 
-async def post_retry(url: str, body: dict, timeout: int, headers: dict | None = None, tries: int = 5):
-    """POST с повторами при перегрузке Google (429/5xx): ждём 5, 10, 20, 40 сек."""
-    delay = 5
-    for attempt in range(tries):
-        async with httpx.AsyncClient(timeout=timeout) as c:
-            r = await c.post(url, json=body, headers=headers or {})
-        if r.status_code not in RETRY_CODES or attempt == tries - 1:
-            return r
-        await asyncio.sleep(delay)
-        delay *= 2
-    return r
+def track(pid: str, kind: str, meta: dict):
+    add_cost(pid, kind, meta.get("provider", ""), meta.get("model", ""), meta.get("usd", 0),
+             f"{meta.get('tokens', 0)} токенов")
+    if meta.get("switched"):
+        log(pid, f"Подмена модели: {meta['switched']}")
 
 
-async def gemini(parts: list, json_mode=True, timeout=300) -> str:
-    if not GEMINI_KEY:
-        raise RuntimeError("Не задан GEMINI_API_KEY")
-    body = {"contents": [{"parts": parts}]}
-    if json_mode:
-        body["generationConfig"] = {"responseMimeType": "application/json"}
-    errors = []
-    for i, model in enumerate([GEMINI_MODEL] + [m for m in GEMINI_FALLBACKS if m != GEMINI_MODEL]):
-        url = (f"https://generativelanguage.googleapis.com/v1beta/models/"
-               f"{model}:generateContent?key={GEMINI_KEY}")
-        r = await post_retry(url, body, timeout, tries=4 if i == 0 else 2)
-        if r.status_code == 200:
-            data = r.json()
-            try:
-                return "".join(p.get("text", "") for p in data["candidates"][0]["content"]["parts"])
-            except (KeyError, IndexError):
-                raise RuntimeError(f"Пустой ответ Gemini ({model}): {str(data)[:400]}")
-        errors.append(f"{model}: {r.status_code}")
-        if r.status_code not in RETRY_CODES and r.status_code != 404:
-            raise RuntimeError(f"Gemini {model} {r.status_code}: {r.text[:400]}")
-    raise RuntimeError("Все модели Gemini сейчас недоступны/перегружены (" + "; ".join(errors) +
-                       "). Попробуйте через несколько минут.")
+def model_label(task: str) -> str:
+    prov = (llm.providers_for(task) or ["—"])[0]
+    if prov == "claude":
+        m = llm.CLAUDE_FAST_MODEL if task == "translate" else llm.CLAUDE_MODEL
+        return m.replace("claude-", "Claude ").replace("-", " ").replace(" 5 5", " 5.5").title()
+    return "Gemini" if prov == "gemini" else "—"
 
 
+def _recover_after_restart():
+    """После перезапуска контейнера фоновые задачи потеряны: этапы, застрявшие в «работает»,
+    честно помечаем ошибкой, чтобы их можно было запустить снова."""
+    for f in DATA.glob("*/project.json"):
+        try:
+            p = json.loads(f.read_text("utf-8"))
+            changed = False
+            for st, s in p.get("status", {}).items():
+                if s.get("state") == "running":
+                    p["status"][st] = {"state": "error", "msg": "прервано перезапуском — запустите снова",
+                                       "t": time.time()}
+                    changed = True
+            if (p.get("autopilot") or {}).get("state") == "running":
+                p["autopilot"].update(state="error", msg="прервано перезапуском")
+                changed = True
+            if changed:
+                _write(f, p)
+        except Exception:
+            continue
+
+
+_recover_after_restart()
+
+# ---------- фоновые задачи ----------
+# (pid, этап) → идёт работа. Повторное нажатие кнопки не запускает вторую копию.
+ACTIVE: set[tuple[str, str]] = set()
+
+
+def launch(bg: BackgroundTasks, pid: str, stage: str, fn, *args, msg="в очереди", key: str | None = None):
+    key = key or stage
+    if (pid, "autopilot") in ACTIVE and key != "autopilot":
+        raise HTTPException(409, "Идёт автопилот — дождитесь его или остановите")
+    if (pid, key) in ACTIVE:
+        raise HTTPException(409, "Этот этап уже выполняется")
+    ACTIVE.add((pid, key))
+    if stage:
+        set_status(pid, stage, "running", msg)
+
+    async def runner():
+        try:
+            if inspect.iscoroutinefunction(fn):
+                await fn(pid, *args)
+            else:
+                await asyncio.to_thread(fn, pid, *args)
+        finally:
+            ACTIVE.discard((pid, key))
+    bg.add_task(runner)
+
+
+# ---------- внешние API: картинки и видео ----------
 async def nano_banana(prompt: str, ref_png: bytes | None = None) -> bytes:
     if not GEMINI_KEY:
         raise RuntimeError("Не задан GEMINI_API_KEY в .env")
@@ -286,7 +364,9 @@ async def make_image(prompt: str, ref_png: bytes | None = None) -> bytes:
     return await nano_banana(prompt, ref_png)
 
 
-async def yt_search(query: str, n: int = 10) -> list:
+async def yt_search(query: str, n: int = 25) -> list:
+    """Поиск + умная оценка: темп просмотров в день, «выброс» относительно подписчиков канала,
+    вовлечённость. Шортсы уходят вниз — нам нужен образец длинного ролика."""
     if not YT_KEY:
         raise RuntimeError("Не задан YOUTUBE_API_KEY в .env")
     async with httpx.AsyncClient(timeout=30) as c:
@@ -304,107 +384,151 @@ async def yt_search(query: str, n: int = 10) -> list:
             params=dict(part="snippet,statistics,contentDetails", id=",".join(ids), key=YT_KEY),
         )
         v.raise_for_status()
+        items = v.json().get("items", [])
+        ch_ids = sorted({it["snippet"]["channelId"] for it in items})
+        subs = {}
+        if ch_ids:
+            ch = await c.get("https://www.googleapis.com/youtube/v3/channels",
+                             params=dict(part="statistics", id=",".join(ch_ids[:50]), key=YT_KEY))
+            if ch.status_code == 200:
+                for it in ch.json().get("items", []):
+                    st = it.get("statistics", {})
+                    if not st.get("hiddenSubscriberCount"):
+                        subs[it["id"]] = int(st.get("subscriberCount", 0) or 0)
     out = []
-    for it in v.json().get("items", []):
+    for it in items:
         st = it.get("statistics", {})
         out.append({
             "id": it["id"],
             "url": f"https://www.youtube.com/watch?v={it['id']}",
             "title": it["snippet"]["title"],
             "channel": it["snippet"]["channelTitle"],
+            "channel_id": it["snippet"]["channelId"],
             "published": it["snippet"]["publishedAt"][:10],
+            "published_at": it["snippet"]["publishedAt"],
             "views": int(st.get("viewCount", 0)),
             "likes": int(st.get("likeCount", 0)),
+            "comments": int(st.get("commentCount", 0)),
             "duration": it["contentDetails"]["duration"],
             "thumb": it["snippet"]["thumbnails"].get("medium", {}).get("url", ""),
         })
-    return sorted(out, key=lambda x: -x["views"])
+    return smart.score_videos(out, subs)
 
 
-# ---------- промпты ----------
-SUMMARY_PROMPT = """Ты — исследователь для исторического YouTube-канала.
-Посмотри это видео и верни JSON:
-{
- "topic": "о чём видео в 1 фразе",
- "summary": "сводка 8-12 предложений на русском",
- "structure": ["как устроен ролик: блоки по порядку с примерными таймкодами"],
- "key_facts": [{"fact": "факт", "date_or_place": "...", "confidence": "high|medium|low"}],
- "people": ["ключевые личности"],
- "why_it_works": ["почему ролик набрал просмотры: хук, подача, визуал"],
- "gaps": ["что в видео упущено или подано спорно — наш шанс сделать лучше"],
- "sources_to_verify": ["какие первоисточники/книги стоит проверить"]
-}"""
-
-SCRIPT_PROMPT = """Ты — сценарист канала: {angle}
-Ниже исследование чужого ролика. НЕ пересказывай его: сделай ОРИГИНАЛЬНЫЙ сценарий
-со своим углом (степная перспектива, то, что упущено в gaps), опираясь на факты
-с confidence high/medium. Язык озвучки — английский.
-Длительность ~{minutes} мин. СТРОГО {n_scenes} сцен (±3): каждая сцена = один клип Flow длиной 6-12 сек,
-текст диктора на сцену — 15-30 слов (не больше!). Длинные мысли разбивай на несколько сцен с разными кадрами.
-Верни JSON:
-{{
- "title": "кликабельное, но честное название (EN)",
- "title_ru": "перевод названия",
- "description": "описание для YouTube (EN), 3-5 предложений",
- "tags": ["..."],
- "hook": "первые 2 фразы ролика",
- "style_bible": "единый визуальный стиль для всех кадров: эпоха, палитра, свет, камера, ракурсы, одежда, оружие",
- "scenes": [
-   {{"n": 1, "narration": "текст диктора EN",
-     "image_prompt": "детальный промпт кадра (EN), включает стиль из style_bible, 16:9, без текста на кадре",
-     "motion_prompt": "движение камеры и объектов для анимации во Flow (EN), 1-2 фразы"}}
- ],
- "fact_check": ["утверждения сценария, которые надо перепроверить перед публикацией"]
-}}
-
-ИССЛЕДОВАНИЕ:
-{research}
-"""
-
-TRANSLATE_PROMPT = """Переведи реплики диктора исторического документального ролика на язык: {lang}.
-Сохраняй имена и термины в принятой для этого языка форме, стиль — живой дикторский.
-Верни JSON: {{"lines": ["перевод 1", "перевод 2", ...]}} — строго столько же строк, сколько на входе.
-ВХОД:
-{lines}"""
+# ---------- этапы ----------
+async def run_search(pid: str):
+    p = load(pid)
+    try:
+        set_status(pid, "search", "running", "Ищу на YouTube…")
+        res = await yt_search(p["query"])
+        mutate(pid, lambda p: p.update(search_results=res))
+        best = next((v for v in res if not v["is_short"]), None)
+        set_status(pid, "search", "waiting" if not p.get("video") else "done",
+                   f"{len(res)} видео" + (f", лучший: {best['title'][:40]}" if best else ""))
+    except Exception as e:
+        set_status(pid, "search", "error", str(e))
+        log(pid, f"Ошибка поиска: {e}")
 
 
-# ---------- фоновые задачи ----------
 async def run_summary(pid: str):
     p = load(pid)
     try:
         set_status(pid, "summary", "running", "Gemini смотрит видео…")
-        url = p["video"]["url"]
-        txt = await gemini([{"file_data": {"file_uri": url}}, {"text": SUMMARY_PROMPT}])
-        p = load(pid)
-        p["summary"] = json.loads(txt)
-        save(p)
-        set_status(pid, "summary", "done")
+        data, meta = await llm.ask_json("summary", smart.SUMMARY_PROMPT, smart.SUMMARY_SCHEMA,
+                                        parts=[{"file_data": {"file_uri": p["video"]["url"]}}])
+        track(pid, "сводка", meta)
+        mutate(pid, lambda p: p.update(summary=data))
+        set_status(pid, "summary", "done", f"{len(data.get('key_facts', []))} фактов")
         log(pid, "Сводка готова")
     except Exception as e:
         set_status(pid, "summary", "error", str(e))
         log(pid, f"Ошибка сводки: {e}")
 
 
-async def run_script(pid: str, minutes: int):
+def _research(p: dict) -> str:
+    return json.dumps(p.get("summary", {}), ensure_ascii=False, indent=1)
+
+
+async def _review(pid: str, script: dict) -> tuple[dict, dict | None]:
+    """Шеф-редактор: оценка, сверка фактов с исследованием, переписывание слабых сцен."""
+    p = load(pid)
+    set_status(pid, "script", "running", f"{model_label('review')} редактирует и сверяет факты…")
+    slim = {k: script[k] for k in ("title", "hook", "style_bible", "scenes")}
+    review, meta = await llm.ask_json(
+        "review", smart.REVIEW_PROMPT.format(angle=CHANNEL_ANGLE, research=_research(p),
+                                             script=json.dumps(slim, ensure_ascii=False, indent=1)),
+        smart.REVIEW_SCHEMA, on_switch=lambda m: log(pid, m))
+    track(pid, "редактура", meta)
+    before = json.loads(json.dumps(script))
+    script, changed = smart.apply_review(script, review)
+    script = smart.normalize_script(script)
+    review.update(changed=changed, provider=meta["provider"], model=meta["model"], at=time.time(),
+                  unsupported=sum(1 for f in review.get("fact_flags", []) if f["verdict"] != "supported"))
+    review.pop("revised_scenes", None)
+    return script, {"review": review, "draft": before}
+
+
+async def run_script(pid: str, minutes: int, review: bool = True):
     p = load(pid)
     try:
-        set_status(pid, "script", "running", "Пишу сценарий…")
-        prompt = SCRIPT_PROMPT.format(
-            angle=CHANNEL_ANGLE, minutes=minutes, n_scenes=max(6, round(minutes * 60 / 10)),
-            research=json.dumps(p.get("summary", {}), ensure_ascii=False, indent=1),
-        )
-        script = json.loads(await gemini([{"text": prompt}]))
-        for i, s in enumerate(script.get("scenes", []), 1):
-            s["n"] = i
-        p = load(pid)
-        p["script"] = script
-        save(p)
-        set_status(pid, "script", "done", f"{len(script.get('scenes', []))} сцен")
-        set_status(pid, "images", "waiting", "Сгенерируйте кадры")
-        log(pid, "Сценарий готов")
+        set_status(pid, "script", "running", f"{model_label('script')} пишет сценарий…")
+        prompt = smart.SCRIPT_PROMPT.format(angle=CHANNEL_ANGLE, minutes=minutes,
+                                            n_scenes=smart.scenes_for(minutes), research=_research(p))
+        script, meta = await llm.ask_json("script", prompt, smart.SCRIPT_SCHEMA,
+                                          on_switch=lambda m: log(pid, m))
+        track(pid, "сценарий", meta)
+        script = smart.normalize_script(script)
+        script["minutes"] = minutes
+        extra = {"review": None, "draft": None}
+        if review and SCRIPT_REVIEW and llm.providers_for("review"):
+            try:
+                script, extra = await _review(pid, script)
+            except Exception as e:  # редактура — бонус: без неё сценарий всё равно годится
+                log(pid, f"Редактура не удалась, оставляю черновик: {e}")
+
+        def f(p):
+            p["script"] = script
+            p["review"] = extra["review"]
+            p["script_draft"] = extra["draft"]
+        mutate(pid, f)
+        r = extra["review"]
+        set_status(pid, "script", "done", f"{len(script['scenes'])} сцен" +
+                   (f", оценка {r['score']}/10, исправлено {r['changed']}" if r else ""))
+        if load(pid)["status"]["images"]["state"] in ("todo", "done"):
+            set_status(pid, "images", "waiting", "Сгенерируйте кадры")
+        log(pid, "Сценарий готов" + (f" и отредактирован ({r['changed']} сцен)" if r else ""))
     except Exception as e:
         set_status(pid, "script", "error", str(e))
         log(pid, f"Ошибка сценария: {e}")
+
+
+async def run_review(pid: str):
+    try:
+        script, extra = await _review(pid, load(pid)["script"])
+
+        def f(p):
+            p["script"] = script
+            p["review"] = extra["review"]
+            p["script_draft"] = extra["draft"]
+        mutate(pid, f)
+        r = extra["review"]
+        set_status(pid, "script", "done", f"{len(script['scenes'])} сцен, оценка {r['score']}/10, исправлено {r['changed']}")
+        log(pid, f"Повторная редактура: {r['verdict']}")
+    except Exception as e:
+        set_status(pid, "script", "error", str(e))
+        log(pid, f"Ошибка редактуры: {e}")
+
+
+def stale_images(p: dict) -> list[int]:
+    """Кадры, промпт которых поменялся после генерации (правка сценария, редактура, новый стиль)."""
+    d = DATA / p["id"] / "images"
+    rec = p.get("assets", {}).get("images", {})
+    out = []
+    for sc in (p.get("script") or {}).get("scenes", []):
+        n = sc["n"]
+        if (d / f"{n:03d}.png").exists() and str(n) in rec and rec[str(n)] != smart.image_fp(p["script"], sc):
+            out.append(n)
+    return out
 
 
 async def run_images(pid: str, only: int | None = None, force: bool = False):
@@ -415,27 +539,35 @@ async def run_images(pid: str, only: int | None = None, force: bool = False):
     s = p["script"]
     scenes = s["scenes"]
     style = s.get("style_bible", "")
+    stale = set(stale_images(p))
     try:
         ref_path = imgdir / "001.png"
-        for sc in scenes:
+        todo = [sc for sc in scenes if sc["n"] == only] if only else \
+            [sc for sc in scenes if force or not (imgdir / f"{sc['n']:03d}.png").exists() or sc["n"] in stale]
+        for k, sc in enumerate(todo, 1):
             n = sc["n"]
-            if only and n != only:
-                continue
             out = imgdir / f"{n:03d}.png"
-            if out.exists() and not force and not only:
-                continue
-            set_status(pid, "images", "running", f"Кадр {n}/{len(scenes)}")
+            set_status(pid, "images", "running", f"Кадр {n} ({k}/{len(todo)})")
             prompt = (f"{style}\n\nScene: {sc['image_prompt']}\n\n"
                       "Cinematic 16:9 film still, photorealistic, no text, no captions, no watermark.")
             ref = ref_path.read_bytes() if (n != 1 and ref_path.exists()) else None
             out.write_bytes(await make_image(prompt, ref))
+            fpv = smart.image_fp(s, sc)
+            mutate(pid, lambda p: p["assets"]["images"].__setitem__(str(n), fpv))
+            add_cost(pid, "кадр", IMAGE_PROVIDER, IMAGE_MODEL if IMAGE_PROVIDER != "hermes" else "hermes",
+                     IMAGE_PRICE_USD, f"сцена {n}")
             log(pid, f"Кадр {n} готов")
-        have = len(list(imgdir.glob("*.png")))
-        set_status(pid, "images", "done" if have >= len(scenes) else "waiting",
-                   f"{have}/{len(scenes)} кадров")
+        have = sum(1 for sc in scenes if (imgdir / f"{sc['n']:03d}.png").exists())
+        left = len(stale_images(load(pid)))
+        set_status(pid, "images", "done" if have >= len(scenes) and not left else "waiting",
+                   f"{have}/{len(scenes)} кадров" + (f", устарело {left}" if left else ""))
     except Exception as e:
         set_status(pid, "images", "error", str(e))
         log(pid, f"Ошибка кадров ({IMAGE_PROVIDER}): {e}")
+
+
+def clip_count(d: Path, scenes: list) -> int:
+    return sum(1 for sc in scenes if list((d / "clips").glob(f"{sc['n']:03d}.*")))
 
 
 async def run_veo(pid: str, nums: list[int]):
@@ -447,7 +579,7 @@ async def run_veo(pid: str, nums: list[int]):
         for k, n in enumerate(nums, 1):
             img = d / "images" / f"{n:03d}.png"
             if not img.exists():
-                raise RuntimeError(f"нет кадра Nano Banana для сцены {n}")
+                raise RuntimeError(f"нет кадра для сцены {n}")
             prefix = f"Veo: сцена {n} ({k}/{len(nums)})"
             set_status(pid, "scenes", "running", prefix)
             prompt = (f"{scenes[n]['motion_prompt']} Keep the style: {style[:300]}. "
@@ -457,19 +589,14 @@ async def run_veo(pid: str, nums: list[int]):
             for old in (d / "clips").glob(f"{n:03d}.*"):
                 old.unlink()
             (d / "clips" / f"{n:03d}.mp4").write_bytes(mp4)
+            add_cost(pid, "клип Veo", "veo", VEO_MODEL, 8 * VEO_PRICE_PER_SEC, f"сцена {n}")
             log(pid, f"Veo: клип сцены {n} готов")
         total = len(scenes)
-        have = len({x.stem for x in (d / "clips").glob("*")})
+        have = clip_count(d, list(scenes.values()))
         set_status(pid, "scenes", "done" if have >= total else "waiting", f"{have}/{total} клипов")
     except Exception as e:
         set_status(pid, "scenes", "error", str(e))
         log(pid, f"Ошибка Veo: {e}")
-
-
-THUMB_PROMPT = """YouTube thumbnail background, 16:9, for a history documentary titled "{title}".
-{style}
-One bold focal subject, dramatic lighting, high contrast, strong emotion, shallow depth of field,
-leave empty space on the {side} third for a big headline. Absolutely no text, letters or logos."""
 
 
 async def run_thumb(pid: str):
@@ -482,6 +609,7 @@ async def run_thumb(pid: str):
         out = pdir(pid) / "output"
         out.mkdir(exist_ok=True)
         (out / "thumbnail.png").write_bytes(png)
+        add_cost(pid, "превью", IMAGE_PROVIDER, IMAGE_MODEL, IMAGE_PRICE_USD)
         set_status(pid, "montage", "done", "превью готово")
         log(pid, "Превью для Canva готово")
     except Exception as e:
@@ -489,86 +617,169 @@ async def run_thumb(pid: str):
         log(pid, f"Ошибка превью: {e}")
 
 
+THUMB_PROMPT = """YouTube thumbnail background, 16:9, for a history documentary titled "{title}".
+{style}
+One bold focal subject, dramatic lighting, high contrast, strong emotion, shallow depth of field,
+leave empty space on the {side} third for a big headline. Absolutely no text, letters or logos."""
+
+
+# ---------- перевод и озвучка ----------
+async def translate_lines(pid: str, lang: str, lines: list[str]) -> list[str]:
+    """Переводит только новые строки: кэш «английская строка → перевод» переживает правки
+    сценария, так что после исправления одной сцены переводится одна строка, а не весь ролик."""
+    cache = load(pid).get("tcache", {}).get(lang, {})
+    need = [(i, ln) for i, ln in enumerate(lines) if smart.fp(ln) not in cache]
+
+    async def chunk(items):
+        if not items:
+            return {}
+        data, meta = await llm.ask_json("translate", smart.TRANSLATE_PROMPT.format(
+            lang=VOICES[lang][0], count=len(items), lines=json.dumps([x[1] for x in items], ensure_ascii=False)),
+            smart.TRANSLATE_SCHEMA, on_switch=lambda m: log(pid, m))
+        track(pid, f"перевод {lang}", meta)
+        got = data["lines"]
+        if len(got) == len(items):
+            return {smart.fp(src): tr.strip() for (_, src), tr in zip(items, got)}
+        if len(items) == 1:
+            raise RuntimeError(f"{lang}: модель не вернула перевод строки")
+        half = len(items) // 2  # не сошлось число строк — делим пополам и пробуем снова
+        a = await chunk(items[:half])
+        return a | await chunk(items[half:])
+
+    for k in range(0, len(need), 40):
+        set_status(pid, "voice", "running", f"Перевод {VOICES[lang][0]}: {min(k + 40, len(need))}/{len(need)}")
+        done = await chunk(need[k:k + 40])
+        mutate(pid, lambda p: p.setdefault("tcache", {}).setdefault(lang, {}).update(done))
+    cache = load(pid)["tcache"].get(lang, {}) if need else cache
+    return [cache[smart.fp(ln)] for ln in lines]
+
+
+async def tts(text: str, voice: str, out: Path, tries: int = 3):
+    for a in range(tries):
+        try:
+            await edge_tts.Communicate(text, voice, rate=VOICE_RATE).save(str(out))
+            if out.exists() and out.stat().st_size > 500:
+                return
+        except Exception as e:
+            if a == tries - 1:
+                raise RuntimeError(f"edge-tts: {e}")
+        await asyncio.sleep(2 * (a + 1))
+    raise RuntimeError("edge-tts вернул пустой звук")
+
+
 async def run_voice(pid: str, langs: list):
     d = pdir(pid)
     p = load(pid)
     scenes = p["script"]["scenes"]
+    en = [s["narration"] for s in scenes]
     try:
-        p.setdefault("narration", {})
-        p["narration"]["en"] = [s["narration"] for s in scenes]
-        save(p)
         for lang in langs:
             set_status(pid, "voice", "running", f"Озвучка: {VOICES[lang][0]}")
-            p = load(pid)
-            if lang not in p["narration"]:
-                txt = await gemini([{"text": TRANSLATE_PROMPT.format(
-                    lang=VOICES[lang][0],
-                    lines=json.dumps(p["narration"]["en"], ensure_ascii=False))}])
-                lines = json.loads(txt)["lines"]
-                if len(lines) != len(scenes):
-                    raise RuntimeError(f"{lang}: перевод вернул {len(lines)} строк вместо {len(scenes)}")
-                p = load(pid)
-                p["narration"][lang] = lines
-                save(p)
+            lines = en if lang == "en" else await translate_lines(pid, lang, en)
+            mutate(pid, lambda p: p.setdefault("narration", {}).__setitem__(lang, lines))
             out = d / "audio" / lang
             out.mkdir(parents=True, exist_ok=True)
-            for i, line in enumerate(load(pid)["narration"][lang], 1):
-                await edge_tts.Communicate(line, VOICES[lang][1]).save(str(out / f"{i:03d}.mp3"))
-            log(pid, f"Озвучка {lang} готова")
+            rec = load(pid)["assets"]["voice"].get(lang, {})
+            voice = VOICES[lang][1]
+            todo = [(i, ln) for i, ln in enumerate(lines, 1)
+                    if rec.get(str(i)) != smart.fp(ln, voice, VOICE_RATE) or not (out / f"{i:03d}.mp3").exists()]
+            sem = asyncio.Semaphore(4)
+            done = [0]
+
+            async def one(i, ln):
+                async with sem:
+                    await tts(ln, voice, out / f"{i:03d}.mp3")
+                    done[0] += 1
+                    set_status(pid, "voice", "running", f"Озвучка {VOICES[lang][0]}: {done[0]}/{len(todo)}")
+                    return i, smart.fp(ln, voice, VOICE_RATE)
+
+            res = await asyncio.gather(*(one(i, ln) for i, ln in todo))
+            for extra in out.glob("*.mp3"):  # сцен стало меньше — лишняя озвучка не нужна
+                if extra.stem.isdigit() and int(extra.stem) > len(lines):
+                    extra.unlink()
+
+            def f(p):
+                v = p["assets"]["voice"].setdefault(lang, {})
+                v.update({str(i): h for i, h in res})
+                for k in [k for k in v if int(k) > len(lines)]:
+                    v.pop(k)
+            mutate(pid, f)
+            log(pid, f"Озвучка {lang} готова (новых реплик: {len(todo)})")
         set_status(pid, "voice", "done", ", ".join(langs))
     except Exception as e:
         set_status(pid, "voice", "error", str(e))
         log(pid, f"Ошибка озвучки: {e}")
 
 
+# ---------- монтаж ----------
 def ffprobe_dur(path: Path) -> float:
     r = subprocess.run(
         ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)],
         capture_output=True, text=True)
-    return float(r.stdout.strip() or 0)
+    try:
+        return float(r.stdout.strip() or 0)
+    except ValueError:
+        return 0.0
 
 
-def _ts(t: float) -> str:
-    ms = int(round(t * 1000))
-    h, ms = divmod(ms, 3600000)
-    m, ms = divmod(ms, 60000)
-    sec, ms = divmod(ms, 1000)
-    return f"{h:02d}:{m:02d}:{sec:02d},{ms:03d}"
+def ken_burns(i: int, frames: int) -> str:
+    """Чередуем 4 движения камеры по сценам: наезд, отъезд, панорама вправо, панорама влево."""
+    zi = f"'min(1+0.10*on/{frames},1.10)'"
+    zo = f"'max(1.10-0.10*on/{frames},1.0)'"
+    cx, cy = "'iw/2-(iw/zoom/2)'", "'ih/2-(ih/zoom/2)'"
+    z, x, y = [(zi, cx, cy), (zo, cx, cy),
+               ("1.08", f"'(iw-iw/zoom)*on/{frames}'", cy),
+               ("1.08", f"'(iw-iw/zoom)*(1-on/{frames})'", cy)][(i - 1) % 4]
+    return (f"scale=2880:1620:force_original_aspect_ratio=increase,crop=2880:1620,"
+            f"zoompan=z={z}:x={x}:y={y}:d={frames}:s=1920x1080:fps=30,format=yuv420p")
 
 
-def make_srt(lines: list, durs: list, max_words: int = 12) -> str:
-    """Субтитры по сценам: реплика режется на куски ~12 слов, время делится пропорционально длине."""
-    out, k, t0 = [], 1, 0.0
-    for text, dur in zip(lines, durs):
-        words = text.split()
-        chunks = [" ".join(words[i:i + max_words]) for i in range(0, len(words), max_words)] or [""]
-        speech = max(dur - 0.35, 0.5)
-        total = sum(len(c) for c in chunks) or 1
-        t = t0
-        for c in chunks:
-            d = speech * len(c) / total
-            out.append(f"{k}\n{_ts(t)} --> {_ts(t + d)}\n{c}\n")
-            k += 1
-            t += d
-        t0 += dur
-    return "\n".join(out)
+def voice_fresh(p: dict, lang: str) -> list[int]:
+    """Сцены, где озвучка не совпадает с текущим текстом (сценарий правили после озвучки)."""
+    rec = p.get("assets", {}).get("voice", {}).get(lang)
+    if not rec:  # старый проект без отпечатков — не придираемся
+        return []
+    voice = VOICES[lang][1]
+    en = [s["narration"] for s in p["script"]["scenes"]]
+    cache = p.get("tcache", {}).get(lang, {})
+    bad = []
+    for i, ln in enumerate(en, 1):
+        cur = ln if lang == "en" else cache.get(smart.fp(ln))
+        if cur is None or rec.get(str(i)) != smart.fp(cur, voice, VOICE_RATE):
+            bad.append(i)
+    return bad
+
+
+def run_ff(cmd: list, what: str):
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    if r.returncode:
+        raise RuntimeError(f"{what}: {r.stderr[-400:]}")
+
+
+def music_file(d: Path, p: dict) -> Path | None:
+    m = p.get("music") or {}
+    f = d / "music" / m.get("file", "") if m.get("file") and m.get("enabled", True) else None
+    return f if f and f.exists() else None
 
 
 def run_montage(pid: str, langs: list):
     d = pdir(pid)
     p = load(pid)
-    n = len(p["script"]["scenes"])
+    scenes = p["script"]["scenes"]
+    n = len(scenes)
     vf = ("scale=1920:1080:force_original_aspect_ratio=decrease,"
           "pad=1920:1080:(ow-iw)/2:(oh-ih)/2,fps=30,format=yuv420p")
     try:
         for lang in langs:
-            set_status(pid, "montage", "running", f"Монтаж: {lang}")
+            bad = voice_fresh(p, lang)
+            if bad:
+                raise RuntimeError(f"озвучка {lang} устарела для сцен {bad[:8]} — нажмите «Озвучить» ещё раз")
             work = d / "work" / lang
             shutil.rmtree(work, ignore_errors=True)
             work.mkdir(parents=True)
-            segs = []
-            durs = []
+            segs, durs = [], []
             for i in range(1, n + 1):
+                set_status(pid, "montage", "running", f"Монтаж {lang}: сцена {i}/{n}")
                 audio = d / "audio" / lang / f"{i:03d}.mp3"
                 if not audio.exists():
                     raise RuntimeError(f"нет озвучки {lang} для сцены {i}")
@@ -579,44 +790,175 @@ def run_montage(pid: str, langs: list):
                 if media is None:
                     raise RuntimeError(f"нет клипа/кадра для сцены {i}")
                 is_img = media.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp")
-                src = (["-loop", "1", "-i", str(media)] if is_img
-                       else ["-stream_loop", "-1", "-i", str(media)])
                 seg = work / f"{i:03d}.mp4"
-                cmd = ["ffmpeg", "-y", "-v", "error", *src, "-i", str(audio),
-                       "-map", "0:v", "-map", "1:a", "-t", f"{dur:.2f}", "-vf", vf,
-                       "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+                enc = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
                        "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", str(seg)]
-                r = subprocess.run(cmd, capture_output=True, text=True)
-                if r.returncode:
-                    raise RuntimeError(f"сцена {i}: {r.stderr[-300:]}")
+                if is_img and KEN_BURNS:
+                    frames = math.ceil(dur * 30) + 2
+                    cmd = ["ffmpeg", "-y", "-v", "error", "-i", str(media), "-i", str(audio),
+                           "-filter_complex", f"[0:v]{ken_burns(i, frames)}[v]",
+                           "-map", "[v]", "-map", "1:a", "-t", f"{dur:.2f}", *enc]
+                else:
+                    src = (["-loop", "1", "-i", str(media)] if is_img
+                           else ["-stream_loop", "-1", "-i", str(media)])
+                    cmd = ["ffmpeg", "-y", "-v", "error", *src, "-i", str(audio),
+                           "-map", "0:v", "-map", "1:a", "-t", f"{dur:.2f}", "-vf", vf, *enc]
+                run_ff(cmd, f"сцена {i}")
                 segs.append(seg)
                 durs.append(ffprobe_dur(seg))
             lst = work / "list.txt"
             lst.write_text("".join(f"file '{s.name}'\n" for s in segs))
             out = d / "output"
             out.mkdir(exist_ok=True)
+            joined = work / "joined.mp4"
+            run_ff(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(lst),
+                    "-c", "copy", str(joined)], "склейка")
+            # звук: музыка под голосом с автоприглушением + громкость по стандарту YouTube
             final = out / f"video_{lang}.mp4"
-            r = subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0",
-                                "-i", str(lst), "-c", "copy", str(final)],
-                               capture_output=True, text=True)
-            if r.returncode:
-                raise RuntimeError(r.stderr[-300:])
+            total = sum(durs)
+            mus = music_file(d, p)
+            set_status(pid, "montage", "running", f"Монтаж {lang}: звук" + (" и музыка" if mus else ""))
+            if mus:
+                vol = float((p.get("music") or {}).get("volume", 0.25))
+                fc = (f"[0:a]asplit=2[vo][sc];[1:a]aresample=48000,volume={vol:.2f},afade=t=in:d=2,"
+                      f"afade=t=out:st={max(total - 4, 0):.2f}:d=4[m];"
+                      "[m][sc]sidechaincompress=threshold=0.03:ratio=10:attack=15:release=350[duck];"
+                      f"[vo][duck]amix=inputs=2:duration=first:normalize=0,{LOUDNORM}[a]")
+                cmd = ["ffmpeg", "-y", "-v", "error", "-i", str(joined), "-stream_loop", "-1", "-i", str(mus),
+                       "-filter_complex", fc, "-map", "0:v", "-map", "[a]"]
+            else:
+                cmd = ["ffmpeg", "-y", "-v", "error", "-i", str(joined), "-af", LOUDNORM, "-map", "0:v", "-map", "0:a"]
+            run_ff(cmd + ["-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
+                          "-t", f"{total:.2f}", "-movflags", "+faststart", str(final)], "звук")
+            joined.unlink(missing_ok=True)
             pp = load(pid)
-            lines = pp.get("narration", {}).get(lang) or [sc["narration"] for sc in pp["script"]["scenes"]]
-            (out / f"subs_{lang}.srt").write_text(make_srt(lines, durs), "utf-8")
-            pp.setdefault("timings", {})[lang] = durs
-            save(pp)
-            log(pid, f"Видео {lang} собрано ({ffprobe_dur(final):.0f} сек), субтитры готовы")
+            lines = pp.get("narration", {}).get(lang) or [sc["narration"] for sc in scenes]
+            (out / f"subs_{lang}.srt").write_text(smart.make_srt(lines, durs), "utf-8")
+            chs = smart.chapters(scenes, durs)
+
+            def f(p):
+                p.setdefault("timings", {})[lang] = durs
+                p.setdefault("chapters", {})[lang] = chs
+            mutate(pid, f)
+            log(pid, f"Видео {lang} собрано ({ffprobe_dur(final):.0f} сек), субтитры и {len(chs)} глав готовы")
         set_status(pid, "montage", "done", ", ".join(langs))
     except Exception as e:
         set_status(pid, "montage", "error", str(e))
         log(pid, f"Ошибка монтажа: {e}")
 
 
+# ---------- SEO-пакет ----------
+async def run_seo(pid: str, lang: str):
+    p = load(pid)
+    s = p["script"]
+    try:
+        set_status(pid, "montage", "running", f"{model_label('seo')} готовит SEO-пакет ({lang})…")
+        durs = (p.get("timings") or {}).get(lang) or (p.get("timings") or {}).get("en") or \
+            [smart.words(sc["narration"]) / 2.5 + 0.35 for sc in s["scenes"]]
+        chs = smart.chapters(s["scenes"], durs)
+        names = list(dict.fromkeys(sc["chapter"] for sc in s["scenes"]))
+        gist = " ".join(sc["narration"] for sc in s["scenes"])[:3000]
+        seo, meta = await llm.ask_json("seo", smart.SEO_PROMPT.format(
+            angle=CHANNEL_ANGLE, lang=VOICES[lang][0], title=s["title"], description=s["description"],
+            tags=", ".join(s["tags"]), chapters=json.dumps(names, ensure_ascii=False), gist=gist),
+            smart.SEO_SCHEMA, on_switch=lambda m: log(pid, m))
+        track(pid, f"SEO {lang}", meta)
+        out = pdir(pid) / "output"
+        out.mkdir(exist_ok=True)
+        (out / f"seo_{lang}.txt").write_text(smart.seo_text(seo, chs), "utf-8")
+        mutate(pid, lambda p: p.setdefault("seo", {}).__setitem__(lang, {**seo, "chapter_times": chs}))
+        set_status(pid, "montage", "done", f"SEO-пакет {lang} готов")
+        log(pid, f"SEO-пакет {lang}: {len(seo['titles'])} названий, {len(chs)} глав")
+    except Exception as e:
+        set_status(pid, "montage", "error", str(e))
+        log(pid, f"Ошибка SEO: {e}")
+
+
+# ---------- автопилот ----------
+class AutoReq(BaseModel):
+    minutes: int = Field(8, ge=2, le=30)
+    langs: list[str] = ["en"]
+    paid: bool = False          # можно ли тратить деньги на кадры и превью
+    max_usd: float = Field(5.0, ge=0, le=200)
+    thumbnail: bool = True
+    seo: bool = True
+
+
+async def run_autopilot(pid: str, o: AutoReq):
+    """Проводит проект через все этапы, пропуская уже готовые. Останавливается на первой ошибке
+    и перед тратой денег сверх бюджета. Veo не запускает — клипы дорогие, это решение вручную."""
+    def step(msg, state="running"):
+        mutate(pid, lambda p: p.update(autopilot={"state": state, "msg": msg, "t": time.time()}))
+        log(pid, f"Автопилот: {msg}")
+
+    def failed(stage):
+        return load(pid)["status"][stage]["state"] == "error"
+
+    try:
+        p = load(pid)
+        if not p.get("video"):
+            step("ищу образец на YouTube")
+            if not p.get("search_results"):
+                await run_search(pid)
+                if failed("search"):
+                    return step("остановлен: поиск не удался", "error")
+            best = next((v for v in load(pid).get("search_results", []) if not v.get("is_short")), None)
+            if not best:
+                return step("остановлен: подходящих видео не найдено", "error")
+            mutate(pid, lambda p: p.update(video={"url": best["url"], "title": best["title"]}))
+            set_status(pid, "search", "done", f"автовыбор: {best['title'][:50]}")
+        if not load(pid).get("summary"):
+            step("сводка видео")
+            await run_summary(pid)
+            if failed("summary"):
+                return step("остановлен на сводке", "error")
+        if not load(pid).get("script"):
+            step("сценарий и редактура")
+            await run_script(pid, o.minutes)
+            if failed("script"):
+                return step("остановлен на сценарии", "error")
+        p = load(pid)
+        d = DATA / pid
+        missing = [sc["n"] for sc in p["script"]["scenes"]
+                   if not (d / "images" / f"{sc['n']:03d}.png").exists() and not list((d / "clips").glob(f"{sc['n']:03d}.*"))]
+        missing += [n for n in stale_images(p) if n not in missing]
+        if missing:
+            cost = len(missing) * IMAGE_PRICE_USD
+            spent = sum(c["usd"] for c in load(pid).get("costs", []))
+            if cost and not o.paid:
+                set_status(pid, "images", "waiting", f"нужно {len(missing)} кадров ≈ ${cost:.2f}")
+                return step(f"ждёт вас: {len(missing)} кадров стоят ≈ ${cost:.2f} — разрешите траты", "waiting")
+            if cost and spent + cost > o.max_usd:
+                return step(f"ждёт вас: кадры ≈ ${cost:.2f}, а бюджет ${o.max_usd:.2f} (уже потрачено ${spent:.2f})", "waiting")
+            step(f"рисую {len(missing)} кадров")
+            await run_images(pid)
+            if failed("images"):
+                return step("остановлен на кадрах", "error")
+        step("озвучка: " + ", ".join(o.langs))
+        await run_voice(pid, o.langs)
+        if failed("voice"):
+            return step("остановлен на озвучке", "error")
+        step("монтаж: " + ", ".join(o.langs))
+        await asyncio.to_thread(run_montage, pid, o.langs)
+        if failed("montage"):
+            return step("остановлен на монтаже", "error")
+        if o.thumbnail and not (d / "output" / "thumbnail.png").exists() and (o.paid or not IMAGE_PRICE_USD):
+            step("фон превью")
+            await run_thumb(pid)
+        if o.seo and llm.providers_for("seo"):
+            for lang in o.langs:
+                step(f"SEO-пакет {lang}")
+                await run_seo(pid, lang)
+        spent = sum(c["usd"] for c in load(pid).get("costs", []))
+        step(f"готово: видео {', '.join(o.langs)} собрано, расходы проекта ≈ ${spent:.2f}", "done")
+    except Exception as e:
+        step(f"ошибка: {e}", "error")
+
+
 # ---------- API ----------
 class NewProject(BaseModel):
-    name: str
-    query: str
+    name: str = Field(min_length=1, max_length=120)
+    query: str = Field(min_length=1, max_length=200)
 
 
 class PickVideo(BaseModel):
@@ -625,7 +967,8 @@ class PickVideo(BaseModel):
 
 
 class ScriptReq(BaseModel):
-    minutes: int = 8
+    minutes: int = Field(8, ge=2, le=30)
+    review: bool = True
 
 
 class LangsReq(BaseModel):
@@ -634,6 +977,21 @@ class LangsReq(BaseModel):
 
 class ScriptEdit(BaseModel):
     script: dict
+
+
+class MusicSettings(BaseModel):
+    volume: float = Field(0.25, ge=0.02, le=1.0)
+    enabled: bool = True
+
+
+class MusicPick(BaseModel):
+    key: str
+
+
+def check_langs(langs: list[str]):
+    bad = [l for l in langs if l not in VOICES]
+    if bad or not langs:
+        raise HTTPException(400, f"Неизвестные языки: {bad}" if bad else "Не выбран язык")
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -656,9 +1014,8 @@ async def inbox(token: str, file: UploadFile = File(...)):
     if len(data) < 1000 or not (data[:8] == b"\x89PNG\r\n\x1a\n" or data[:3] == b"\xff\xd8\xff" or data[8:12] == b"WEBP"):
         raise HTTPException(400, "not an image")
     if data[:3] == b"\xff\xd8\xff" or data[8:12] == b"WEBP":  # приводим к PNG
-        import io, subprocess as sp
-        r = sp.run(["ffmpeg", "-v", "error", "-i", "pipe:0", "-f", "image2", "-vcodec", "png", "pipe:1"],
-                   input=data, capture_output=True)
+        r = subprocess.run(["ffmpeg", "-v", "error", "-i", "pipe:0", "-f", "image2", "-vcodec", "png", "pipe:1"],
+                           input=data, capture_output=True)
         if r.returncode == 0 and r.stdout:
             data = r.stdout
     fut.set_result(data)
@@ -667,19 +1024,29 @@ async def inbox(token: str, file: UploadFile = File(...)):
 
 @app.get("/api/config")
 def config():
-    return {"voices": {k: v[0] for k, v in VOICES.items()},
-            "keys": {"youtube": bool(YT_KEY), "gemini": bool(GEMINI_KEY)},
-            "model": GEMINI_MODEL, "image_model": IMAGE_MODEL if IMAGE_PROVIDER != "hermes" else "Hermes → подписка ChatGPT",
-            "image_provider": IMAGE_PROVIDER,
-            "veo_model": VEO_MODEL, "veo_clip_usd": round(8 * VEO_PRICE_PER_SEC, 2)}
+    return {"version": VERSION, "voices": {k: v[0] for k, v in VOICES.items()},
+            "keys": {"youtube": bool(YT_KEY), "gemini": bool(GEMINI_KEY), "claude": llm.claude_ready()},
+            "text": llm.describe(),
+            "labels": {t: model_label(t) for t in ("summary", "script", "review", "translate", "seo")},
+            "model": llm.GEMINI_MODEL,
+            "image_model": IMAGE_MODEL if IMAGE_PROVIDER != "hermes" else "Hermes → подписка ChatGPT",
+            "image_provider": IMAGE_PROVIDER, "image_usd": IMAGE_PRICE_USD,
+            "veo_model": VEO_MODEL, "veo_clip_usd": round(8 * VEO_PRICE_PER_SEC, 2),
+            "script_review": SCRIPT_REVIEW, "ken_burns": KEN_BURNS}
 
 
 @app.get("/api/projects")
 def list_projects():
     out = []
     for f in DATA.glob("*/project.json"):
-        p = json.loads(f.read_text("utf-8"))
-        out.append({k: p.get(k) for k in ("id", "name", "query", "updated", "status")})
+        try:
+            p = json.loads(f.read_text("utf-8"))
+        except (json.JSONDecodeError, OSError):
+            continue
+        row = {k: p.get(k) for k in ("id", "name", "query", "updated", "status")}
+        row["autopilot"] = p.get("autopilot")
+        row["spent_usd"] = round(sum(c.get("usd", 0) for c in p.get("costs", [])), 2)
+        out.append(row)
     return sorted(out, key=lambda x: -(x["updated"] or 0))
 
 
@@ -687,8 +1054,9 @@ def list_projects():
 def create_project(req: NewProject):
     pid = uuid.uuid4().hex[:8]
     (DATA / pid / "clips").mkdir(parents=True)
-    p = {"id": pid, "name": req.name, "query": req.query, "created": time.time(),
-         "status": {s: {"state": "todo", "msg": ""} for s in STAGES}, "log": []}
+    p = {"id": pid, "name": req.name.strip(), "query": req.query.strip(), "created": time.time(),
+         "status": {s: {"state": "todo", "msg": ""} for s in STAGES}, "log": [],
+         "assets": {"images": {}, "voice": {}}}
     save(p)
     return p
 
@@ -700,38 +1068,37 @@ def get_project(pid: str):
     p["clips"] = sorted(f.name for f in (d / "clips").glob("*"))
     p["images"] = sorted(f.name for f in (d / "images").glob("*.png")) if (d / "images").exists() else []
     p["outputs"] = sorted(f.name for f in (d / "output").glob("video_*.mp4")) if (d / "output").exists() else []
+    p["seo_files"] = sorted(f.name for f in (d / "output").glob("seo_*.txt")) if (d / "output").exists() else []
     p["has_thumb"] = (d / "output" / "thumbnail.png").exists()
     p["audio_langs"] = sorted(x.name for x in (d / "audio").iterdir()) if (d / "audio").exists() else []
+    p["stale_images"] = stale_images(p) if p.get("script") else []
+    p["stale_voice"] = {l: voice_fresh(p, l) for l in p["audio_langs"] if l in VOICES} if p.get("script") else {}
+    p["spent_usd"] = round(sum(c.get("usd", 0) for c in p.get("costs", [])), 2)
+    p["running"] = sorted(k for (i, k) in ACTIVE if i == pid)
+    p.pop("tcache", None)
     return p
 
 
 @app.delete("/api/projects/{pid}")
 def delete_project(pid: str):
+    if any(i == pid for i, _ in ACTIVE):
+        raise HTTPException(409, "В проекте идёт работа — дождитесь окончания")
     shutil.rmtree(pdir(pid))
     return {"ok": True}
 
 
 @app.post("/api/projects/{pid}/search")
-async def search(pid: str):
-    p = load(pid)
-    try:
-        set_status(pid, "search", "running", "Ищу на YouTube…")
-        res = await yt_search(p["query"])
-        p = load(pid)
-        p["search_results"] = res
-        save(p)
-        set_status(pid, "search", "done", f"{len(res)} видео")
-    except Exception as e:
-        set_status(pid, "search", "error", str(e))
-        raise HTTPException(500, str(e))
+def search(pid: str, bg: BackgroundTasks):
+    load(pid)
+    launch(bg, pid, "search", run_search, msg="Ищу на YouTube…")
     return {"ok": True}
 
 
 @app.post("/api/projects/{pid}/pick")
 def pick(pid: str, req: PickVideo):
-    p = load(pid)
-    p["video"] = {"url": req.url, "title": req.title}
-    save(p)
+    if not re.match(r"^https?://(www\.|m\.)?(youtube\.com|youtu\.be)/", req.url.strip()):
+        raise HTTPException(400, "Нужна ссылка YouTube")
+    mutate(pid, lambda p: p.update(video={"url": req.url.strip(), "title": req.title}))
     set_status(pid, "search", "done", f"выбрано: {req.title or req.url}")
     return {"ok": True}
 
@@ -740,8 +1107,7 @@ def pick(pid: str, req: PickVideo):
 def summary(pid: str, bg: BackgroundTasks):
     if not load(pid).get("video"):
         raise HTTPException(400, "Сначала выберите видео")
-    set_status(pid, "summary", "running", "в очереди")
-    bg.add_task(run_summary, pid)
+    launch(bg, pid, "summary", run_summary)
     return {"ok": True}
 
 
@@ -749,19 +1115,47 @@ def summary(pid: str, bg: BackgroundTasks):
 def script(pid: str, req: ScriptReq, bg: BackgroundTasks):
     if not load(pid).get("summary"):
         raise HTTPException(400, "Сначала сделайте сводку")
-    set_status(pid, "script", "running", "в очереди")
-    bg.add_task(run_script, pid, req.minutes)
+    launch(bg, pid, "script", run_script, req.minutes, req.review)
+    return {"ok": True}
+
+
+@app.post("/api/projects/{pid}/review")
+def review(pid: str, bg: BackgroundTasks):
+    if not load(pid).get("script"):
+        raise HTTPException(400, "Нет сценария")
+    if not llm.providers_for("review"):
+        raise HTTPException(400, "Нет ключа ни Claude, ни Gemini")
+    launch(bg, pid, "script", run_review, msg="редактура в очереди")
+    return {"ok": True}
+
+
+@app.post("/api/projects/{pid}/script/revert")
+def revert_script(pid: str):
+    def f(p):
+        if not p.get("script_draft"):
+            raise HTTPException(400, "Черновика нет")
+        p["script"], p["script_draft"] = p["script_draft"], p["script"]
+        if p.get("review"):
+            p["review"]["stale"] = True
+    mutate(pid, f)
+    log(pid, "Сценарий: переключено между черновиком и редактурой")
     return {"ok": True}
 
 
 @app.put("/api/projects/{pid}/script")
 def edit_script(pid: str, req: ScriptEdit):
-    p = load(pid)
-    p["script"] = req.script
-    p.pop("narration", None)  # переводы устарели
-    save(p)
-    log(pid, "Сценарий отредактирован вручную")
-    return {"ok": True}
+    try:
+        s = smart.normalize_script(req.script)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+    def f(p):
+        p["script"] = s
+        if p.get("review"):
+            p["review"]["stale"] = True
+    mutate(pid, f)
+    log(pid, "Сценарий отредактирован вручную (изменённые кадры и реплики будут переделаны)")
+    return {"ok": True, "warnings": s["warnings"]}
 
 
 @app.post("/api/projects/{pid}/clips/{n}")
@@ -770,14 +1164,16 @@ async def upload_clip(pid: str, n: int, file: UploadFile = File(...)):
     ext = Path(file.filename or "").suffix.lower()
     if ext not in (".mp4", ".mov", ".webm", ".png", ".jpg", ".jpeg", ".webp"):
         raise HTTPException(400, "Нужен mp4/mov/webm или png/jpg/webp")
+    if not 1 <= n <= 999:
+        raise HTTPException(400, "bad scene")
     for old in (d / "clips").glob(f"{n:03d}.*"):
         old.unlink()
     with open(d / "clips" / f"{n:03d}{ext}", "wb") as f:
         shutil.copyfileobj(file.file, f)
     p = load(pid)
-    total = len(p.get("script", {}).get("scenes", []))
-    have = len({x.stem for x in (d / "clips").glob("*")})
-    set_status(pid, "scenes", "done" if have >= total else "waiting", f"{have}/{total} клипов")
+    scenes = p.get("script", {}).get("scenes", [])
+    have = clip_count(d, scenes)
+    set_status(pid, "scenes", "done" if have >= len(scenes) else "waiting", f"{have}/{len(scenes)} клипов")
     return {"ok": True}
 
 
@@ -785,8 +1181,7 @@ async def upload_clip(pid: str, n: int, file: UploadFile = File(...)):
 def images(pid: str, bg: BackgroundTasks, force: bool = False):
     if not load(pid).get("script"):
         raise HTTPException(400, "Нет сценария")
-    set_status(pid, "images", "running", "в очереди")
-    bg.add_task(run_images, pid, None, force)
+    launch(bg, pid, "images", run_images, None, force)
     return {"ok": True}
 
 
@@ -794,8 +1189,7 @@ def images(pid: str, bg: BackgroundTasks, force: bool = False):
 def image_one(pid: str, n: int, bg: BackgroundTasks):
     if not load(pid).get("script"):
         raise HTTPException(400, "Нет сценария")
-    set_status(pid, "images", "running", f"перегенерация кадра {n}")
-    bg.add_task(run_images, pid, n, True)
+    launch(bg, pid, "images", run_images, n, True, msg=f"перегенерация кадра {n}")
     return {"ok": True}
 
 
@@ -813,8 +1207,7 @@ def veo(pid: str, req: VeoReq, bg: BackgroundTasks):
                           if not list((d / "clips").glob(f"{sc['n']:03d}.*"))]
     if not nums:
         raise HTTPException(400, "Все сцены уже анимированы")
-    set_status(pid, "scenes", "running", f"Veo: в очереди {len(nums)} сцен")
-    bg.add_task(run_veo, pid, nums)
+    launch(bg, pid, "scenes", run_veo, nums, msg=f"Veo: в очереди {len(nums)} сцен")
     return {"ok": True, "count": len(nums), "est_usd": round(len(nums) * 8 * VEO_PRICE_PER_SEC, 2)}
 
 
@@ -822,18 +1215,17 @@ def veo(pid: str, req: VeoReq, bg: BackgroundTasks):
 def voice(pid: str, req: LangsReq, bg: BackgroundTasks):
     if not load(pid).get("script"):
         raise HTTPException(400, "Нет сценария")
-    bad = [l for l in req.langs if l not in VOICES]
-    if bad:
-        raise HTTPException(400, f"Неизвестные языки: {bad}")
-    set_status(pid, "voice", "running", "в очереди")
-    bg.add_task(run_voice, pid, req.langs)
+    check_langs(req.langs)
+    launch(bg, pid, "voice", run_voice, req.langs)
     return {"ok": True}
 
 
 @app.post("/api/projects/{pid}/montage")
 def montage(pid: str, req: LangsReq, bg: BackgroundTasks):
-    set_status(pid, "montage", "running", "в очереди")
-    bg.add_task(run_montage, pid, req.langs)
+    if not load(pid).get("script"):
+        raise HTTPException(400, "Нет сценария")
+    check_langs(req.langs)
+    launch(bg, pid, "montage", run_montage, req.langs)
     return {"ok": True}
 
 
@@ -841,8 +1233,92 @@ def montage(pid: str, req: LangsReq, bg: BackgroundTasks):
 def thumbnail(pid: str, bg: BackgroundTasks):
     if not load(pid).get("script"):
         raise HTTPException(400, "Нет сценария")
-    set_status(pid, "montage", "running", "превью в очереди")
-    bg.add_task(run_thumb, pid)
+    launch(bg, pid, "montage", run_thumb, msg="превью в очереди")
+    return {"ok": True}
+
+
+@app.post("/api/projects/{pid}/seo/{lang}")
+def seo(pid: str, lang: str, bg: BackgroundTasks):
+    if not load(pid).get("script"):
+        raise HTTPException(400, "Нет сценария")
+    check_langs([lang])
+    if not llm.providers_for("seo"):
+        raise HTTPException(400, "Нет ключа ни Claude, ни Gemini")
+    launch(bg, pid, "montage", run_seo, lang, msg="SEO в очереди")
+    return {"ok": True}
+
+
+@app.post("/api/projects/{pid}/autopilot")
+def autopilot(pid: str, req: AutoReq, bg: BackgroundTasks):
+    load(pid)
+    check_langs(req.langs)
+    if any(i == pid for i, _ in ACTIVE):
+        raise HTTPException(409, "В проекте уже идёт работа")
+    mutate(pid, lambda p: p.update(autopilot={"state": "running", "msg": "запуск", "t": time.time()}))
+    launch(bg, pid, "", run_autopilot, req, key="autopilot")
+    return {"ok": True}
+
+
+# ---------- фоновая музыка ----------
+MUSIC_EXT = (".mp3", ".wav", ".m4a", ".ogg", ".flac", ".aac")
+
+
+def _set_music(pid: str, d: Path, src_name: str, source: str):
+    def f(p):
+        old = p.get("music") or {}
+        p["music"] = {"file": src_name, "source": source, "enabled": True,
+                      "volume": old.get("volume", 0.25)}
+    mutate(pid, f)
+    for x in (d / "music").glob("bed.*"):
+        if x.name != src_name:
+            x.unlink()
+
+
+@app.post("/api/projects/{pid}/music")
+async def upload_music(pid: str, file: UploadFile = File(...)):
+    d = pdir(pid)
+    ext = Path(file.filename or "").suffix.lower()
+    if ext not in MUSIC_EXT:
+        raise HTTPException(400, "Нужен mp3/wav/m4a/ogg/flac")
+    (d / "music").mkdir(exist_ok=True)
+    with open(d / "music" / f"bed{ext}", "wb") as f:
+        shutil.copyfileobj(file.file, f)
+    _set_music(pid, d, f"bed{ext}", file.filename or "загрузка")
+    log(pid, f"Фоновая музыка: {file.filename}")
+    return {"ok": True}
+
+
+@app.post("/api/projects/{pid}/music/pick")
+def pick_music(pid: str, req: MusicPick):
+    """Трек из Steppe Music (/music/) — уже отрендеренный на этом же сервере."""
+    d = pdir(pid)
+    if not re.fullmatch(r"[a-f0-9]{32}", req.key):
+        raise HTTPException(400, "bad key")
+    src = ROOT_DATA / "music" / f"{req.key}.mp3"
+    if not src.exists():
+        raise HTTPException(404, "Трек ещё не готов")
+    (d / "music").mkdir(exist_ok=True)
+    shutil.copyfile(src, d / "music" / "bed.mp3")
+    _set_music(pid, d, "bed.mp3", "Steppe Music")
+    log(pid, "Фоновая музыка: трек Steppe Music")
+    return {"ok": True}
+
+
+@app.put("/api/projects/{pid}/music")
+def music_settings(pid: str, req: MusicSettings):
+    def f(p):
+        if not p.get("music"):
+            raise HTTPException(400, "Музыка не выбрана")
+        p["music"].update(volume=req.volume, enabled=req.enabled)
+    mutate(pid, f)
+    return {"ok": True}
+
+
+@app.delete("/api/projects/{pid}/music")
+def music_off(pid: str):
+    d = pdir(pid)
+    shutil.rmtree(d / "music", ignore_errors=True)
+    mutate(pid, lambda p: p.pop("music", None))
     return {"ok": True}
 
 
@@ -851,22 +1327,25 @@ CAPCUT_README = """КАК СОБРАТЬ В CAPCUT
 2. Импорт → выделите ВСЕ файлы из папки 01_scenes (они уже по порядку и под длину озвучки)
    → перетащите на таймлайн одним движением: сцены встанут подряд, голос уже внутри.
 3. Текст → Автосубтитры, ИЛИ Субтитры → Импорт файла → subtitles_{lang}.srt.
-4. Добавьте музыку (SUNO) на отдельную дорожку, громкость ~15–20%.
+4. Музыка: music.* (если выбрана в студии) на отдельную дорожку, громкость ~15–20%.
 5. Переходы, эффекты, правки — как обычно. Экспорт 1080p.
 02_voice — чистая озвучка по сценам (если захотите пересобрать сцену).
-03_frames — исходные кадры Nano Banana (для превью в Canva или замены сцены).
+03_frames — исходные кадры (для превью в Canva или замены сцены).
 thumbnail.png — фон для превью: откройте в Canva → шаблон YouTube Thumbnail → добавьте заголовок.
+seo_{lang}.txt — названия, описание с главами, теги и текст для превью (если делали SEO-пакет).
 """
 
 
 @app.get("/api/projects/{pid}/capcut/{lang}")
 def capcut_pack(pid: str, lang: str):
     import zipfile
+    check_langs([lang])
     d = pdir(pid)
     work = d / "work" / lang
     segs = sorted(work.glob("[0-9][0-9][0-9].mp4")) if work.exists() else []
     if not segs:
         raise HTTPException(400, f"Сначала соберите видео на языке {lang} (этап Монтаж)")
+    p = load(pid)
     zpath = d / "output" / f"capcut_{lang}.zip"
     with zipfile.ZipFile(zpath, "w", zipfile.ZIP_STORED) as z:
         for f in segs:
@@ -875,14 +1354,15 @@ def capcut_pack(pid: str, lang: str):
             z.write(f, f"02_voice/voice_{f.stem}.mp3")
         for f in sorted((d / "images").glob("*.png")) if (d / "images").exists() else []:
             z.write(f, f"03_frames/frame_{f.stem}.png")
-        srt = d / "output" / f"subs_{lang}.srt"
-        if srt.exists():
-            z.write(srt, f"subtitles_{lang}.srt")
-        th = d / "output" / "thumbnail.png"
-        if th.exists():
-            z.write(th, "thumbnail.png")
+        for name, arc in ((f"subs_{lang}.srt", f"subtitles_{lang}.srt"), ("thumbnail.png", "thumbnail.png"),
+                          (f"seo_{lang}.txt", f"seo_{lang}.txt")):
+            if (d / "output" / name).exists():
+                z.write(d / "output" / name, arc)
+        mus = music_file(d, p)
+        if mus:
+            z.write(mus, "music" + mus.suffix)
         z.writestr("README_CapCut.txt", CAPCUT_README.format(lang=lang))
-    name = re.sub(r"[^\w\- ]", "", load(pid)["name"]).strip().replace(" ", "_") or pid
+    name = re.sub(r"[^\w\- ]", "", p["name"]).strip().replace(" ", "_") or pid
     return FileResponse(zpath, filename=f"{name}_CapCut_{lang}.zip")
 
 

@@ -43,6 +43,12 @@ ul{margin:4px 0 10px 18px;padding:0}
 .err{color:var(--err)}.chips label{margin-right:12px;white-space:nowrap}
 .chips input{width:auto}
 .warn{background:#3a2a12;border:1px solid #6b4c1c;padding:10px 12px;border-radius:8px;font-size:13px;margin-bottom:14px}
+.badge{display:inline-block;font-size:11px;padding:1px 7px;border-radius:10px;background:#2a241c;color:var(--mute);margin-right:4px;white-space:nowrap}
+.badge.g{background:#1f3320;color:#9fd69a}.badge.y{background:#3a2e12;color:var(--gold)}.badge.r{background:#3a1a16;color:#f09a8c}
+.models{font-size:12px;color:var(--mute);margin-top:4px}
+.score{font-size:28px;font-weight:700;color:var(--gold)}
+.chap{margin:14px 0 4px;color:var(--gold);font-size:12px;text-transform:uppercase;letter-spacing:.6px}
+.flag{font-size:13px;margin:3px 0}
 </style>
 </head>
 <body>
@@ -51,7 +57,7 @@ ul{margin:4px 0 10px 18px;padding:0}
   <a href="/music/" style="display:block;padding:10px;color:#99f5d8">♫ Steppe Music · Студия</a>
   <a href="/shorts/" style="display:block;padding:10px;color:#ffb481">▶ Simulation Lab · Shorts · YouTube</a>
   <a href="/race/" style="display:block;padding:10px;color:#c1fa55">▶ 3D-гонки · Neon Rush</a>
-  <div class="sub">Конвейер роликов · v3.1 (GitHub)</div>
+  <div class="sub">Конвейер роликов · v4.0 (GitHub)</div>
   <a href="/city" style="display:block;margin-top:12px;padding:8px 10px;border:1px solid var(--gold);border-radius:6px;color:var(--gold);text-decoration:none;font-weight:600;text-align:center">AI City · штаб агентов</a>
   <div style="margin:18px 0 8px" class="lbl">Новый проект</div>
   <input id="npName" placeholder="Название (напр. Битва на Калке)">
@@ -63,52 +69,71 @@ ul{margin:4px 0 10px 18px;padding:0}
 <main id="main"><div class="sub">Выберите или создайте проект.</div></main>
 
 <script>
-const STAGES=[["search","1. Поиск"],["summary","2. Сводка"],["script","3. Сценарий"],["images","4. Кадры (Nano Banana)"],["scenes","5. Анимация (Flow / Veo)"],["voice","6. Озвучка"],["montage","7. Монтаж"]];
+const STAGES=[["search","1. Поиск"],["summary","2. Сводка"],["script","3. Сценарий + редактура"],["images","4. Кадры"],["scenes","5. Анимация (Flow / Veo)"],["voice","6. Озвучка"],["montage","7. Монтаж"]];
 let CFG={},P=null,view="search",timer=null;
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const pad3=n=>String(n).padStart(3,"0");
 async function api(path,opt={}){const r=await fetch(path,{headers:opt.body&&!(opt.body instanceof FormData)?{"Content-Type":"application/json"}:{},...opt});
-  const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.detail||r.status);return j}
+  const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(typeof j.detail=="string"?j.detail:JSON.stringify(j.detail||r.status));return j}
 
 async function init(){CFG=await api("/api/config");await loadList();const m=location.hash.match(/^#p=([a-f0-9]{8})$/);if(m)await openP(m[1]).catch(()=>{})}
 async function loadList(){const l=await api("/api/projects");
-  $("#plist").innerHTML=l.map(p=>`<div class="${P&&P.id==p.id?'on':''}" onclick="openP('${p.id}')">${esc(p.name)}<div class="sub">${STAGES.filter(s=>p.status[s[0]].state=="done").length}/7 этапов</div></div>`).join("")||'<div class="sub">пока пусто</div>'}
+  $("#plist").innerHTML=l.map(p=>`<div class="${P&&P.id==p.id?'on':''}" onclick="openP('${p.id}')">${esc(p.name)}<div class="sub">${STAGES.filter(s=>p.status[s[0]].state=="done").length}/7 этапов${p.spent_usd?` · $${p.spent_usd}`:""}${p.autopilot&&p.autopilot.state=="running"?" · автопилот":""}</div></div>`).join("")||'<div class="sub">пока пусто</div>'}
 async function createProject(){const name=$("#npName").value.trim(),query=$("#npQuery").value.trim();if(!name||!query)return alert("Заполните оба поля");
   const p=await api("/api/projects",{method:"POST",body:JSON.stringify({name,query})});$("#npName").value="";await openP(p.id)}
-async function openP(id){P=await api("/api/projects/"+id);view=firstOpen();render();loadList();poll()}
+async function openP(id){P=await api("/api/projects/"+id);location.hash="p="+id;view=firstOpen();render();loadList();poll()}
 function firstOpen(){for(const[s]of STAGES)if(P.status[s].state!="done")return s;return"montage"}
 async function refresh(){P=await api("/api/projects/"+P.id);render()}
-function poll(){clearInterval(timer);timer=setInterval(async()=>{if(!P)return;const running=Object.values(P.status).some(s=>s.state=="running");if(running){await refresh();loadList()}},3000)}
+const busy=()=>Object.values(P.status).some(s=>s.state=="running")||(P.autopilot&&P.autopilot.state=="running")||(P.running||[]).length;
+function poll(){clearInterval(timer);timer=setInterval(async()=>{if(!P)return;if(busy()){const keep=document.activeElement&&document.activeElement.id;if(keep=="sj")return;await refresh();loadList()}},3000)}
 async function act(path,body){try{await api(`/api/projects/${P.id}/${path}`,{method:"POST",body:JSON.stringify(body||{})})}catch(e){alert(e.message)}await refresh()}
 
 function render(){
   const keys=[];if(!CFG.keys.youtube)keys.push("YOUTUBE_API_KEY");if(!CFG.keys.gemini)keys.push("GEMINI_API_KEY");
+  const L=CFG.labels||{},ap=P.autopilot;
   $("#main").innerHTML=`
   ${keys.length?`<div class="warn">Не заданы ключи: <b>${keys.join(", ")}</b> — впишите их в файл .env и перезапустите контейнер (см. README).</div>`:""}
-  <div class="row" style="justify-content:space-between"><h2 style="margin:0">${esc(P.name)}</h2>
+  ${!CFG.keys.claude?`<div class="warn">Claude не подключён: сценарий, редактура и перевод идут через Gemini. Для лучшего качества впишите <b>ANTHROPIC_API_KEY</b> в .env.</div>`:""}
+  <div class="row" style="justify-content:space-between"><div><h2 style="margin:0">${esc(P.name)}</h2>
+   <div class="models">Сводка: ${esc(L.summary)} · Сценарий: ${esc(L.script)} · Редактура: ${esc(L.review)} · Перевод: ${esc(L.translate)} · Кадры: ${esc(CFG.image_model)} · Потрачено ≈ <b>$${P.spent_usd.toFixed(2)}</b></div></div>
    <button class="ghost" onclick="delP()">Удалить проект</button></div>
+  <div class="card" style="margin-top:14px;padding:12px 16px"><div class="row">
+   <b style="color:var(--gold)">Автопилот</b><span class="sub">от поиска до готового видео, готовые этапы пропускает</span>
+   <span class="sub">мин:</span><input id="apMin" type="number" value="${(P.script&&P.script.minutes)||8}" min="2" max="30" style="width:64px">
+   ${langChips("apl")}
+   <label class="sub"><input type="checkbox" id="apPaid" style="width:auto" ${CFG.image_usd?"":"checked"}> можно тратить на кадры</label>
+   <span class="sub">бюджет $</span><input id="apMax" type="number" value="5" min="0" step="0.5" style="width:70px">
+   <button onclick="runAuto()" ${busy()?"disabled":""}>Запустить</button></div>
+   ${ap?`<div class="sub ${ap.state=="error"?"err":""}" style="margin-top:6px">${{running:"⏳",done:"✅",error:"⚠",waiting:"✋"}[ap.state]||""} ${esc(ap.msg)}</div>`:""}</div>
   <div class="stages">${STAGES.map(([k,t])=>{const s=P.status[k];return`<div class="st ${s.state} ${view==k?'sel':''}" onclick="view='${k}';render()"><b>${t}</b><span class="${s.state=='error'?'err':''}">${esc(s.msg||({todo:"не начато",done:"готово",running:"работает…",waiting:"ждёт вас"}[s.state]||s.state))}</span></div>`}).join("")}</div>
   <div id="panel"></div>
   <div class="card"><div class="lbl">Журнал</div><div class="log">${esc((P.log||[]).slice().reverse().join("\n"))||"—"}</div></div>`;
   ({search:vSearch,summary:vSummary,script:vScript,images:vImages,scenes:vScenes,voice:vVoice,montage:vMontage})[view]();
 }
+async function runAuto(){const langs=langsOf("apl");if(!langs.length)return alert("Выберите язык");
+  const paid=$("#apPaid").checked,max=+$("#apMax").value;
+  if(paid&&CFG.image_usd&&!confirm(`Автопилот может потратить до $${max} на кадры (≈ $${CFG.image_usd} за кадр) и текстовые модели. Запустить?`))return;
+  await act("autopilot",{minutes:+$("#apMin").value,langs,paid,max_usd:max})}
 const panel=h=>$("#panel").innerHTML=`<div class="card">${h}</div>`;
 const fmt=n=>n>=1e6?(n/1e6).toFixed(1)+" млн":n>=1e3?Math.round(n/1e3)+" тыс":n;
 const dur=d=>{const m=d.match(/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/)||[];return`${m[1]?m[1]+":":""}${(m[2]||0).toString().padStart(m[1]?2:1,"0")}:${(m[3]||0).toString().padStart(2,"0")}`};
 
 function vSearch(){const r=P.search_results||[];panel(`
   <h2>1. Найти образец</h2>
-  <div class="row"><input id="q" value="${esc(P.query)}" style="flex:1" disabled><button onclick="act('search')">Искать топ по просмотрам</button></div>
+  <p class="sub">Сортировка по «умной оценке»: темп просмотров в день, во сколько раз видео обогнало свой канал (выброс) и вовлечённость. Шортсы внизу.</p>
+  <div class="row"><input id="q" value="${esc(P.query)}" style="flex:1" disabled><button onclick="act('search')">Искать</button></div>
   <div class="row" style="margin-top:10px"><input id="manual" placeholder="…или вставьте ссылку на YouTube-видео" style="flex:1"><button class="ghost" onclick="pickManual()">Выбрать</button></div>
   ${P.video?`<p>✅ Выбрано: <a style="color:var(--gold)" href="${esc(P.video.url)}" target="_blank">${esc(P.video.title||P.video.url)}</a></p>`:""}
   <div style="margin-top:10px">${r.map((v,i)=>`<div class="vid"><img src="${esc(v.thumb)}"><div class="meta"><b>${esc(v.title)}</b>
-   <div>${esc(v.channel)} · ${fmt(v.views)} просм. · ${fmt(v.likes)} лайков · ${dur(v.duration)} · ${v.published}</div></div>
+   <div>${esc(v.channel)} · ${fmt(v.views)} просм. · ${fmt(v.likes)} лайков · ${dur(v.duration)} · ${v.published}</div>
+   <div style="margin-top:3px">${v.score!=null?`<span class="badge y">оценка ${v.score}</span>`:""}${v.views_per_day!=null?`<span class="badge">${fmt(v.views_per_day)}/день</span>`:""}${v.outlier?`<span class="badge ${v.outlier>=3?"g":""}">×${v.outlier} к подписчикам</span>`:""}${v.is_short?`<span class="badge r">шортс</span>`:""}</div></div>
    <a href="${esc(v.url)}" target="_blank" class="sub">открыть</a><button onclick="pickIdx(${i})">Взять</button></div>`).join("")}</div>`)}
 async function pickIdx(i){const v=P.search_results[i];await act("pick",{url:v.url,title:v.title});view="summary";render()}
 async function pickManual(){const u=$("#manual").value.trim();if(!/youtu/.test(u))return alert("Нужна ссылка YouTube");await act("pick",{url:u,title:""})}
 
 function vSummary(){const s=P.summary;panel(`
-  <h2>2. Сводка видео (Gemini)</h2>
+  <h2>2. Сводка видео (${esc(CFG.labels.summary)})</h2>
   <div class="row"><button onclick="act('summary')" ${P.video?"":"disabled"}>${s?"Переделать сводку":"Сделать сводку"}</button>
   <span class="sub">${P.video?esc(P.video.title||P.video.url):"сначала выберите видео на этапе 1"}</span></div>
   ${s?`<h3>${esc(s.topic)}</h3><p>${esc(s.summary)}</p>
@@ -117,83 +142,110 @@ function vSummary(){const s=P.summary;panel(`
    <div class="lbl">Пробелы — наш шанс</div><ul>${(s.gaps||[]).map(x=>`<li>${esc(x)}</li>`).join("")}</ul>
    <div class="lbl">Проверить по источникам</div><ul>${(s.sources_to_verify||[]).map(x=>`<li>${esc(x)}</li>`).join("")}</ul>`:""}`)}
 
-function vScript(){const s=P.script;panel(`
+const VERD={supported:["g","подтверждено"],unsupported:["r","нет в исследовании"],disputed:["y","спорно"]};
+function vScript(){const s=P.script,rv=P.review;let ch="";panel(`
   <h2>3. Сценарий</h2>
-  <div class="row"><span class="sub">Длительность, мин:</span><input id="mins" type="number" value="8" min="2" max="30" style="width:80px">
-   <button onclick="act('script',{minutes:+$('#mins').value})" ${P.summary?"":"disabled"}>${s?"Написать заново":"Написать сценарий"}</button>
-   ${s?`<button class="ghost" onclick="editJSON()">Редактировать JSON</button>`:""}</div>
-  ${s?`<h3>${esc(s.title)}</h3><div class="sub">${esc(s.title_ru)}</div><p><b>Хук:</b> ${esc(s.hook)}</p>
+  <p class="sub">Пишет ${esc(CFG.labels.script)}, затем ${esc(CFG.labels.review)} как шеф-редактор: оценивает хук и удержание, сверяет каждый факт с исследованием и переписывает слабые сцены.</p>
+  <div class="row"><span class="sub">Длительность, мин:</span><input id="mins" type="number" value="${(s&&s.minutes)||8}" min="2" max="30" style="width:80px">
+   <label class="sub"><input type="checkbox" id="rvOn" style="width:auto" ${CFG.script_review?"checked":""}> с редактурой</label>
+   <button onclick="act('script',{minutes:+$('#mins').value,review:$('#rvOn').checked})" ${P.summary?"":"disabled"}>${s?"Написать заново":"Написать сценарий"}</button>
+   ${s?`<button class="ghost" onclick="act('review')">Отредактировать ещё раз</button><button class="ghost" onclick="editJSON()">Редактировать JSON</button>`:""}
+   ${P.script_draft?`<button class="ghost" onclick="act('script/revert')" title="Поменять местами текущую версию и предыдущую">⇄ Предыдущая версия</button>`:""}</div>
+  ${rv?`<div class="card" style="margin-top:14px;background:#17130f"><div class="row"><div class="score">${rv.score}/10</div><div class="sub">хук ${rv.hook_score}/10 · переписано сцен: ${rv.changed} · ${esc(rv.model)}${rv.stale?" · <span class='err'>сценарий менялся после редактуры</span>":""}</div></div>
+   <p>${esc(rv.verdict)}</p>
+   ${(rv.issues||[]).length?`<div class="lbl">Замечания</div><ul>${rv.issues.map(x=>`<li><span class="badge">${esc(x.kind)}</span>сцена ${x.scene}: ${esc(x.problem)} <span class="sub">→ ${esc(x.fix)}</span></li>`).join("")}</ul>`:""}
+   ${(rv.fact_flags||[]).length?`<div class="lbl">Проверка фактов (${rv.unsupported} требуют внимания)</div>${rv.fact_flags.slice().sort((a,b)=>(a.verdict=="supported")-(b.verdict=="supported")).map(f=>`<div class="flag"><span class="badge ${VERD[f.verdict][0]}">${VERD[f.verdict][1]}</span>сц. ${f.scene}: ${esc(f.claim)} <span class="sub">${esc(f.note)}</span></div>`).join("")}`:""}</div>`:""}
+  ${s?`<h3>${esc(s.title)}</h3><div class="sub">${esc(s.title_ru)} · ${s.scenes.length} сцен · ≈ ${Math.round((s.est_seconds||0)/60*10)/10} мин озвучки</div><p><b>Хук:</b> ${esc(s.hook)}</p>
    <p class="sub"><b>Стиль:</b> ${esc(s.style_bible)}</p>
+   ${(s.warnings||[]).length?`<div class="warn">${s.warnings.map(esc).join("<br>")}</div>`:""}
    <div class="lbl">Проверить перед публикацией</div><ul>${(s.fact_check||[]).map(x=>`<li>${esc(x)}</li>`).join("")}</ul>
-   ${(s.scenes||[]).map(c=>`<p><b style="color:var(--gold)">${c.n}.</b> ${esc(c.narration)}</p>`).join("")}`:""}
+   ${(s.scenes||[]).map(c=>{const h=c.chapter&&c.chapter!=ch?`<div class="chap">${esc(ch=c.chapter)}</div>`:"";return h+`<p><b style="color:var(--gold)">${c.n}.</b> ${esc(c.narration)}</p>`}).join("")}`:""}
   <div id="ed"></div>`)}
-function editJSON(){$("#ed").innerHTML=`<textarea id="sj" rows="22">${esc(JSON.stringify(P.script,null,2))}</textarea><button style="margin-top:8px" onclick="saveJSON()">Сохранить</button>`}
+function editJSON(){const s={...P.script};delete s.warnings;delete s.est_seconds;$("#ed").innerHTML=`<textarea id="sj" rows="22">${esc(JSON.stringify(s,null,2))}</textarea><button style="margin-top:8px" onclick="saveJSON()">Сохранить</button>`}
 async function saveJSON(){let s;try{s=JSON.parse($("#sj").value)}catch(e){return alert("Ошибка JSON: "+e.message)}
-  await api(`/api/projects/${P.id}/script`,{method:"PUT",body:JSON.stringify({script:s})});await refresh()}
+  try{const r=await api(`/api/projects/${P.id}/script`,{method:"PUT",body:JSON.stringify({script:s})});if(r.warnings&&r.warnings.length)alert(r.warnings.join("\n"))}catch(e){return alert(e.message)}await refresh()}
 
 function vImages(){const s=P.script;if(!s)return panel("<h2>4. Кадры</h2><p class='sub'>Сначала сценарий.</p>");
-  const img=n=>P.images.find(f=>f.startsWith(String(n).padStart(3,"0")));
-  panel(`<h2>4. Кадры — Nano Banana</h2>
-  <p class="sub">Один кадр 16:9 на каждую сцену. Кадр 1 задаёт стиль: остальные рисуются с ним как с референсом, чтобы лица, одежда и палитра совпадали. Модель: ${esc(CFG.image_model)}.</p>
-  <div class="row"><button onclick="act('images')">${P.images.length?"Догенерировать недостающие":"Сгенерировать все кадры"}</button>
+  const img=n=>P.images.find(f=>f.startsWith(pad3(n))),st=P.stale_images||[];
+  const miss=s.scenes.filter(c=>!img(c.n)).length+st.length;
+  panel(`<h2>4. Кадры — ${esc(CFG.image_model)}</h2>
+  <p class="sub">Один кадр 16:9 на сцену. Кадр 1 задаёт стиль: остальные рисуются с ним как с референсом. Если сцену переписали (вручную или редактурой), её кадр помечается «устарел» и перерисуется следующей кнопкой.${CFG.image_usd?` ≈ $${CFG.image_usd} за кадр.`:""}</p>
+  <div class="row"><button onclick="act('images')" ${miss?"":"disabled"}>${P.images.length?`Догенерировать (${miss})`:"Сгенерировать все кадры"}</button>
    ${P.images.length?`<button class="ghost" onclick="if(confirm('Перерисовать ВСЕ кадры заново?'))act('images?force=true')">Перерисовать все</button>`:""}
-   <span class="sub">Готово ${P.images.length} из ${s.scenes.length}</span></div>
+   <span class="sub">Готово ${P.images.length} из ${s.scenes.length}${st.length?`, устарело ${st.length}`:""}</span></div>
   <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px;margin-top:16px">
   ${s.scenes.map(c=>{const f=img(c.n),u=f?`/files/${P.id}/images/${f}?t=${P.updated}`:"";return`<div style="background:#0f0d0a;border-radius:8px;padding:8px">
-   <div class="row" style="justify-content:space-between"><b style="color:var(--gold)">${c.n}</b>
+   <div class="row" style="justify-content:space-between"><b style="color:var(--gold)">${c.n}${st.includes(c.n)?' <span class="badge r">устарел</span>':""}</b>
    <span>${f?`<a href="${u}" download="scene_${c.n}.png" class="sub">скачать</a> · `:""}<a href="#" class="sub" onclick="event.preventDefault();act('images/${c.n}')">${f?"перерисовать":"нарисовать"}</a></span></div>
    ${f?`<a href="${u}" target="_blank"><img src="${u}" style="width:100%;border-radius:6px;margin-top:6px"></a>`:`<div class="drop" style="margin-top:6px;aspect-ratio:16/9;display:flex;align-items:center;justify-content:center">нет кадра</div>`}
    <div class="sub" style="font-size:12px;margin-top:4px">${esc(c.narration).slice(0,140)}</div></div>`}).join("")}</div>`)}
 
-function vScenes(){const s=P.script;if(!s)return panel("<h2>4. Кадры</h2><p class='sub'>Сначала сценарий.</p>");
-  const has=n=>P.clips.find(c=>c.startsWith(String(n).padStart(3,"0")));
-  const img=n=>P.images.find(f=>f.startsWith(String(n).padStart(3,"0")));
+function vScenes(){const s=P.script;if(!s)return panel("<h2>5. Анимация</h2><p class='sub'>Сначала сценарий.</p>");
+  const has=n=>P.clips.find(c=>c.startsWith(pad3(n)));
+  const img=n=>P.images.find(f=>f.startsWith(pad3(n)));
   panel(`<h2>5. Анимация — Flow или Veo</h2>
   <p class="sub"><b>Flow</b> (по подписке): скачайте кадр сцены → загрузите во Flow как стартовый кадр → вставьте MOTION → скачайте клип и перетащите в ячейку.<br>
-  <b>Veo</b> (через API, платно ≈ $${CFG.veo_clip_usd} за 8-сек клип): кнопка у сцены или для всех сразу. Сцены без клипа в монтаже пойдут статичным кадром.</p>
+  <b>Veo</b> (через API, платно ≈ $${CFG.veo_clip_usd} за 8-сек клип): кнопка у сцены или для всех сразу. Сцены без клипа в монтаже пойдут кадром${CFG.ken_burns?" с плавным наездом камеры":""}.</p>
   <div class="row"><a href="/api/projects/${P.id}/flow-prompts.txt"><button class="ghost">Скачать все промпты .txt</button></a>
    <button onclick="veoAll()">Veo для всех без клипа</button>
    <span class="sub">Клипов ${P.clips.length} из ${s.scenes.length}</span></div>
   <div class="prompt" style="margin-top:12px"><span class="lbl">Стиль (вставляйте в начало промпта)</span><br>${esc(s.style_bible)}<button data-t="${esc(s.style_bible)}" onclick="cp(this)">копировать</button></div>
   ${s.scenes.map(c=>{const f=has(c.n),url=f?`/files/${P.id}/clips/${f}?t=${Date.now()}`:"";return`<div class="scene"><div class="n">${c.n}</div><div>
    <p>${esc(c.narration)}</p>
-   ${img(c.n)?`<div class="row" style="margin-bottom:6px"><img src="/files/${P.id}/images/${img(c.n)}?t=${P.updated}" style="width:120px;border-radius:4px"><a class="sub" href="/files/${P.id}/images/${img(c.n)}" download="scene_${c.n}.png">кадр для Flow</a><button class="ghost" style="padding:3px 10px" onclick="veoOne(${c.n})">Veo</button></div>`:`<div class="sub" style="margin-bottom:6px">кадра Nano Banana нет — этап 4</div>`}
+   ${img(c.n)?`<div class="row" style="margin-bottom:6px"><img src="/files/${P.id}/images/${img(c.n)}?t=${P.updated}" style="width:120px;border-radius:4px"><a class="sub" href="/files/${P.id}/images/${img(c.n)}" download="scene_${c.n}.png">кадр для Flow</a><button class="ghost" style="padding:3px 10px" onclick="veoOne(${c.n})">Veo</button></div>`:`<div class="sub" style="margin-bottom:6px">кадра нет — этап 4</div>`}
    <div class="prompt"><span class="lbl">image</span><br>${esc(c.image_prompt)}<button data-t="${esc(c.image_prompt)}" onclick="cp(this)">копировать</button></div>
    <div class="prompt"><span class="lbl">motion</span><br>${esc(c.motion_prompt)}<button data-t="${esc(c.motion_prompt)}" onclick="cp(this)">копировать</button></div></div>
    <label class="drop ${f?'has':''}" ondragover="event.preventDefault()" ondrop="dropF(event,${c.n})">
     ${f?(/\.(png|jpe?g|webp)$/i.test(f)?`<img src="${url}">`:`<video src="${url}" muted></video>`)+"<br>заменить":"перетащите клип<br>или нажмите"}
     <input type="file" hidden accept="video/*,image/*" onchange="upF(this.files[0],${c.n})"></label></div>`}).join("")}`)}
 async function veoOne(n){if(!confirm(`Анимировать сцену ${n} через Veo? ≈ $${CFG.veo_clip_usd}`))return;await act("veo",{scenes:[n]})}
-async function veoAll(){const d=P.script.scenes.filter(c=>!P.clips.find(f=>f.startsWith(String(c.n).padStart(3,"0")))).length;
+async function veoAll(){const d=P.script.scenes.filter(c=>!P.clips.find(f=>f.startsWith(pad3(c.n)))).length;
   if(!d)return alert("Все сцены уже с клипами");if(!confirm(`Veo для ${d} сцен ≈ $${(d*CFG.veo_clip_usd).toFixed(2)}. Запустить?`))return;await act("veo",{scenes:[]})}
 function cp(b){const t=b.dataset.t;navigator.clipboard.writeText(t);b.textContent="✓";setTimeout(()=>b.textContent="копировать",1200)}
 function dropF(e,n){e.preventDefault();upF(e.dataTransfer.files[0],n)}
 async function upF(file,n){if(!file)return;const fd=new FormData();fd.append("file",file);
   try{await api(`/api/projects/${P.id}/clips/${n}`,{method:"POST",body:fd})}catch(e){alert(e.message)}await refresh()}
 
-const langChips=(id)=>`<div class="chips" id="${id}">${Object.entries(CFG.voices).map(([k,v])=>`<label><input type="checkbox" value="${k}" ${k=="en"?"checked":""}> ${v}</label>`).join("")}</div>`;
+const langChips=(id)=>`<div class="chips" id="${id}" style="display:inline-block">${Object.entries(CFG.voices).map(([k,v])=>`<label><input type="checkbox" value="${k}" ${k=="en"?"checked":""}> ${v}</label>`).join("")}</div>`;
 const langsOf=id=>[...document.querySelectorAll(`#${id} input:checked`)].map(i=>i.value);
-function vVoice(){panel(`<h2>6. Озвучка</h2><p class="sub">Английский — оригинал сценария, остальные языки Gemini переводит, затем озвучивает бесплатный голос Microsoft (edge-tts).</p>
+function vVoice(){const sv=P.stale_voice||{};panel(`<h2>6. Озвучка</h2><p class="sub">Английский — оригинал сценария. Остальные языки переводит ${esc(CFG.labels.translate)} (только новые или изменённые реплики), озвучивает бесплатный голос Microsoft (edge-tts). Повторная озвучка переделывает только изменённые сцены.</p>
   ${langChips("vl")}<div class="row" style="margin-top:10px"><button onclick="act('voice',{langs:langsOf('vl')})" ${P.script?"":"disabled"}>Озвучить</button>
-  <span class="sub">Готово: ${P.audio_langs.join(", ")||"—"}</span></div>
-  ${P.audio_langs.map(l=>`<div style="margin-top:10px"><span class="lbl">${l} · сцена 1</span><br><audio controls src="/files/${P.id}/audio/${l}/001.mp3"></audio></div>`).join("")}`)}
+  <span class="sub">Готово: ${P.audio_langs.map(l=>l+((sv[l]||[]).length?` (устарело ${sv[l].length})`:"")).join(", ")||"—"}</span></div>
+  ${P.audio_langs.map(l=>`<div style="margin-top:10px"><span class="lbl">${l} · сцена 1</span><br><audio controls src="/files/${P.id}/audio/${l}/001.mp3?t=${P.updated}"></audio></div>`).join("")}`)}
 
-function vMontage(){panel(`<h2>7. Монтаж</h2><p class="sub">Каждая сцена: клип (или кадр Nano Banana, если клипа нет) подгоняется под длину реплики → склейка в 1080p + субтитры .srt.</p>
+function vMontage(){const m=P.music,seo=P.seo||{};panel(`<h2>7. Монтаж</h2><p class="sub">Каждая сцена: клип (или кадр${CFG.ken_burns?" с плавным движением камеры":""}) подгоняется под длину реплики → склейка в 1080p → музыка с автоприглушением под голос → громкость по стандарту YouTube (−14 LUFS) → субтитры .srt и главы.</p>
   ${langChips("ml")}<div class="row" style="margin-top:10px"><button onclick="act('montage',{langs:langsOf('ml')})">Собрать видео</button></div>
   ${P.outputs.map(o=>{const l=o.replace(/^video_|\.mp4$/g,"");return`<div style="margin-top:16px"><div class="lbl">${o}</div>
    <video controls style="width:100%;max-width:720px;border-radius:8px" src="/files/${P.id}/output/${o}?t=${P.updated}"></video>
    <div class="row" style="margin-top:6px"><a href="/files/${P.id}/output/${o}" download><button class="ghost">Скачать видео</button></a>
    <a href="/api/projects/${P.id}/capcut/${l}"><button>Пакет для CapCut</button></a>
-   <a href="/files/${P.id}/output/subs_${l}.srt" download><button class="ghost">Субтитры .srt</button></a></div></div>`}).join("")}
+   <a href="/files/${P.id}/output/subs_${l}.srt" download><button class="ghost">Субтитры .srt</button></a>
+   <button class="ghost" onclick="act('seo/${l}')">${seo[l]?"Обновить SEO":"SEO-пакет"}</button>
+   ${seo[l]?`<a href="/files/${P.id}/output/seo_${l}.txt" download><button class="ghost">seo_${l}.txt</button></a>`:""}</div>
+   ${seo[l]?`<div class="prompt" style="margin-top:8px"><b>${esc(seo[l].titles[0])}</b><br><span class="sub">${(seo[l].chapter_times||[]).map(c=>esc(c.time+" "+((seo[l].chapters.find(x=>x.chapter==c.chapter)||{}).title||c.chapter))).join(" · ")}</span><br>Превью: ${seo[l].thumbnail_text.map(esc).join(" / ")}</div>`:""}</div>`}).join("")}
+  </div><div class="card"><h2>Фоновая музыка</h2>
+  <p class="sub">Трек играет под всем роликом и сам приглушается, когда говорит диктор. Загрузите свой (SUNO и т.п.) или возьмите готовый из Steppe Music.</p>
+  ${m?`<div class="row"><span>♫ ${esc(m.source)}</span><audio controls src="/files/${P.id}/music/${esc(m.file)}?t=${P.updated}"></audio>
+   <label class="sub"><input type="checkbox" style="width:auto" ${m.enabled!==false?"checked":""} onchange="musicSet(this.checked)"> включена</label>
+   <span class="sub">громкость</span><input type="range" min="0.05" max="0.6" step="0.01" value="${m.volume}" style="width:140px" onchange="musicSet(${m.enabled!==false},+this.value)">
+   <button class="ghost" onclick="musicOff()">Убрать</button></div>`:""}
+  <div class="row" style="margin-top:8px"><label class="drop" style="flex:1">${m?"заменить файлом":"загрузить mp3 / wav / m4a"}<input type="file" hidden accept="audio/*" onchange="musicUp(this.files[0])"></label>
+   <select id="smTrack" style="flex:1"><option value="">— трек из Steppe Music —</option></select><button class="ghost" onclick="musicPick()">Взять</button></div>
+  <p class="sub">После смены музыки соберите видео ещё раз.</p>
   </div><div class="card"><h2>Превью для YouTube → Canva</h2>
-  <p class="sub">Nano Banana рисует фон превью без текста, с местом под заголовок. В Canva: шаблон «YouTube Thumbnail» → загрузите фон → добавьте крупный заголовок.</p>
+  <p class="sub">Модель рисует фон превью без текста, с местом под заголовок. Варианты надписи — в SEO-пакете.</p>
   <div class="row"><button onclick="act('thumbnail')" ${P.script?"":"disabled"}>${P.has_thumb?"Перерисовать фон":"Нарисовать фон превью"}</button>
    ${P.has_thumb?`<a href="/files/${P.id}/output/thumbnail.png" download="thumbnail.png"><button class="ghost">Скачать</button></a>`:""}
    <a href="https://www.canva.com/" target="_blank"><button class="ghost">Открыть Canva</button></a>
    ${P.script?`<span class="sub">Заголовок: <b>${esc(P.script.title)}</b></span>`:""}</div>
-  ${P.has_thumb?`<img src="/files/${P.id}/output/thumbnail.png?t=${P.updated}" style="width:100%;max-width:520px;border-radius:8px;margin-top:10px">`:""}`)}
+  ${P.has_thumb?`<img src="/files/${P.id}/output/thumbnail.png?t=${P.updated}" style="width:100%;max-width:520px;border-radius:8px;margin-top:10px">`:""}`);
+  fetch("/api/music").then(r=>r.json()).then(j=>{const sel=$("#smTrack");if(!sel)return;(j.jobs||[]).filter(x=>x.state=="ready").forEach(x=>{const o=document.createElement("option");o.value=x.id;o.textContent=`${x.song} · seed ${x.seed}`;sel.appendChild(o)})}).catch(()=>{})}
+async function musicUp(file){if(!file)return;const fd=new FormData();fd.append("file",file);try{await api(`/api/projects/${P.id}/music`,{method:"POST",body:fd})}catch(e){alert(e.message)}await refresh()}
+async function musicPick(){const k=$("#smTrack").value;if(!k)return;await act("music/pick",{key:k})}
+async function musicSet(enabled,volume){try{await api(`/api/projects/${P.id}/music`,{method:"PUT",body:JSON.stringify({enabled,volume:volume??P.music.volume})})}catch(e){alert(e.message)}await refresh()}
+async function musicOff(){await api(`/api/projects/${P.id}/music`,{method:"DELETE"});await refresh()}
 
-async function delP(){if(!confirm("Удалить проект со всеми файлами?"))return;await api("/api/projects/"+P.id,{method:"DELETE"});P=null;$("#main").innerHTML="";loadList()}
+async function delP(){if(!confirm("Удалить проект со всеми файлами?"))return;try{await api("/api/projects/"+P.id,{method:"DELETE"})}catch(e){return alert(e.message)}P=null;$("#main").innerHTML="";location.hash="";loadList()}
 init();
 </script>
 </body>
