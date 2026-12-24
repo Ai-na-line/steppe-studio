@@ -1,5 +1,5 @@
 FROM python:3.12-slim
-RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg nodejs libfluidsynth3 timgm6mb-soundfont fonts-dejavu-core fonts-noto-color-emoji libraqm0 g++ && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg nodejs libfluidsynth3 timgm6mb-soundfont fonts-dejavu-core fonts-linuxlibertine fonts-noto-color-emoji libraqm0 g++ && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt

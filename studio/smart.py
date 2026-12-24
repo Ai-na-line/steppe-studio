@@ -171,6 +171,16 @@ def normalize_script(s: dict) -> dict:
         if "shots" in sc:
             from .shots import clean
             sc["shots"] = clean(sc["shots"])
+        if sc.get("map"):
+            from .maps import normalize
+            try:
+                sc["map"] = normalize(sc["map"])
+            except (ValueError, TypeError) as e:
+                raise ValueError(f"Сцена {i}, карта: {e}")
+        else:
+            sc.pop("map", None)
+        if "sources" in sc:
+            sc["sources"] = [{k: str(x.get(k) or "")[:600] for k in ("claim", "title", "url", "note")} for x in sc["sources"] or [] if isinstance(x, dict)][:20]
         chapter = str(sc.get("chapter") or chapter).strip() or chapter
         sc["chapter"] = chapter
         w = words(sc["narration"])

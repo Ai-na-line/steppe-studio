@@ -24,10 +24,10 @@ from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from studio import cut, llm, shots, smart
+from studio import cut, facts, llm, maps, shots, smart
 from studio.llm import GEMINI_KEY, post_retry
 
-VERSION = "5.0"
+VERSION = "5.1"
 BASE = Path(__file__).parent
 ROOT_DATA = Path(os.getenv("DATA_DIR", BASE / "data"))
 DATA = ROOT_DATA / "projects"
@@ -55,6 +55,8 @@ CHANNEL_ANGLE = os.getenv(
 )
 # Редактура сценария второй моделью сразу после черновика (1 — да, 0 — нет)
 SCRIPT_REVIEW = os.getenv("SCRIPT_REVIEW", "1").strip() not in ("0", "false", "no", "")
+# 1 — не собирать видео, пока все факты сценария и карт не сверены с источниками
+FACT_GATE = os.getenv("FACT_GATE", "1").strip() not in ("0", "false", "no", "")
 # Плавный наезд/панорама на статичных кадрах вместо «замороженной» картинки
 KEN_BURNS = os.getenv("KEN_BURNS", "1").strip() not in ("0", "false", "no", "")
 # Громкость YouTube: −14 LUFS
@@ -586,6 +588,145 @@ async def run_storyboard(pid: str, per: int = 3, force: bool = False):
         log(pid, f"Ошибка раскадровки: {e}")
 
 
+# ---------- карты и сверка с историей ----------
+def _asker(pid: str, note: str):
+    async def ask(task, prompt, schema):
+        data, meta = await llm.ask_json(task, prompt, schema, on_switch=lambda m: log(pid, m))
+        track(pid, note, meta)
+        return data
+    return ask
+
+
+def whole_map(sc: dict) -> bool:
+    return bool(sc.get("map")) and sc["map"]["share"] >= .99
+
+
+async def run_maps(pid: str, force: bool = False):
+    """ИИ выбирает сцены для карт и схем боя. Готовые карты не трогает, если не попросили."""
+    try:
+        ask = _asker(pid, "карты")
+        todo = [sc for sc in load(pid)["script"]["scenes"] if force or not sc.get("map")]
+        made, skipped = {}, []
+        for k in range(0, len(todo), 12):
+            part = todo[k:k + 12]
+            set_status(pid, "script", "running", f"Карты: сцены {part[0]['n']}–{part[-1]['n']}")
+            data = await ask("maps", maps.MAP_PROMPT.format(atlas=maps.atlas.describe(), scenes="\n".join(
+                f"[{sc['n']}] {sc['narration']}" for sc in part)), maps.MAP_SCHEMA)
+            by = {sc["n"]: sc for sc in part}
+            for m in data["maps"]:
+                if m["n"] not in by:
+                    continue
+                keys = [sh["key"] for sh in shots.of_scene(by[m["n"]])]
+                try:
+                    made[m["n"]] = maps.normalize({**m, "share": 1 if m["kind"] == "battle" else .65,
+                                                   "insets": keys[:2] if m["kind"] == "battle" else []})
+                except (ValueError, TypeError) as e:
+                    skipped.append(f"{m['n']}: {e}")
+
+        def f(p):
+            for sc in p["script"]["scenes"]:
+                if sc["n"] in made:
+                    sc["map"] = made[sc["n"]]
+        mutate(pid, f)
+        set_status(pid, "script", "done", f"{len(made)} карт добавлено, проверьте историю")
+        log(pid, f"Карты: добавлено {len(made)}" + (f", пропущено: {'; '.join(skipped)[:300]}" if skipped else ""))
+    except Exception as e:
+        set_status(pid, "script", "error", str(e))
+        log(pid, f"Ошибка карт: {e}")
+
+
+def map_clip(pid: str, sc: dict, dur: float, lang: str) -> Path:
+    """Готовая карта сцены нужной длины. Одинаковую второй раз не рисует."""
+    d = pdir(pid).resolve()
+    box, img = d / "maps", d / "images"
+    out = box / f"{sc['n']:03d}_{maps.fingerprint(sc['map'], dur, lang, img)}.mp4"
+    if not out.exists():
+        maps.render(sc["map"], dur, lang, img, out)
+        for old in sorted(box.glob(f"{sc['n']:03d}_*.mp4"), key=lambda f: -f.stat().st_mtime)[6:]:
+            old.unlink(missing_ok=True)
+    return out
+
+
+def run_map_preview(pid: str, n: int):
+    try:
+        sc = load(pid)["script"]["scenes"][n - 1]
+        audio = pdir(pid) / "audio" / "en" / f"{n:03d}.mp3"
+        dur = (ffprobe_dur(audio) if audio.exists() else smart.words(sc["narration"]) / 2.5) + .35
+        t, _ = maps.split(sc["narration"], dur, sc["map"]["share"], 0 if whole_map(sc) else 1)
+        map_clip(pid, sc, max(t, 3.0) + (shots.XFADE if t < dur else 0), "en")
+        log(pid, f"Карта сцены {n} нарисована")
+        mutate(pid, lambda p: p.setdefault("map_errors", {}).pop(str(n), None))
+    except Exception as e:
+        log(pid, f"Карта сцены {n}: {e}")
+        mutate(pid, lambda p: p.setdefault("map_errors", {}).__setitem__(str(n), str(e)[:300]))
+
+
+async def check_facts(pid: str, force: bool = False):
+    """Сверяет с источниками сцены, которые ещё не проверены или изменились."""
+    p = load(pid)
+    old = p.get("facts") or {}
+    seen = dict(old.get("seen") or {})
+    todo = [sc for sc in p["script"]["scenes"] if force or seen.get(str(sc["n"])) != facts.scene_fp(sc)]
+    if not force:
+        todo = [sc for sc in todo if not (sc.get("sources") and sc.get("checked") == facts.scene_fp(sc))]
+    if todo:
+        res = await facts.check(todo, _asker(pid, "сверка с историей"), lambda m: set_status(pid, "script", "running", m))
+        nums = {sc["n"] for sc in todo}
+        ok = {c["id"]: c for c in old.get("claims") or [] if c.get("accepted")}
+        for c in res["claims"]:
+            if c["id"] in ok:
+                c.update(accepted=ok[c["id"]]["accepted"])
+        total = len(p["script"]["scenes"])
+
+        def f(p):
+            p["facts"] = {"at": time.time(), "seen": {**seen, **{str(sc["n"]): facts.scene_fp(sc) for sc in todo}},
+                          "claims": sorted([c for c in old.get("claims") or [] if c["n"] not in nums and c["n"] <= total] + res["claims"], key=lambda c: c["n"]),
+                          "fixes": {**{k: v for k, v in (old.get("fixes") or {}).items() if int(k) not in nums}, **res["fixes"]}}
+        mutate(pid, f)
+    p = load(pid)
+    bad = facts.problems(p["script"], p.get("facts"))
+    n = len((p.get("facts") or {}).get("claims") or [])
+    set_status(pid, "script", "done", f"История: проверено {n} фактов" + (f", исправить {len(bad)}" if bad else ", всё подтверждено"))
+    log(pid, f"Сверка с историей: фактов {n}, требуют внимания {len(bad)}")
+
+
+async def run_facts(pid: str, force: bool = False):
+    try:
+        await check_facts(pid, force)
+    except Exception as e:
+        set_status(pid, "script", "error", f"проверка истории: {e}")
+        log(pid, f"Ошибка проверки истории: {e}")
+
+
+def fix_facts(pid: str) -> int:
+    """Подставляет исправленные реплики. Кадры и планы остаются: меняется только текст диктора."""
+    done = []
+
+    def f(p):
+        fx = (p.get("facts") or {}).get("fixes") or {}
+        bad = {x["n"] for x in facts.problems(p["script"], p.get("facts"))}
+        p["script_draft"] = json.loads(json.dumps(p["script"]))
+        for sc in p["script"]["scenes"]:
+            if sc["n"] in bad and fx.get(str(sc["n"])):
+                sc["narration"] = fx[str(sc["n"])]
+                done.append(sc["n"])
+        p["script"] = smart.normalize_script(p["script"])
+        if p.get("review") and done:
+            p["review"]["stale"] = True
+    mutate(pid, f)
+    log(pid, f"Реплики исправлены по источникам: сцены {done}")
+    return len(done)
+
+
+async def run_fix_facts(pid: str):
+    try:
+        fix_facts(pid)
+        await check_facts(pid)
+    except Exception as e:
+        set_status(pid, "script", "error", f"проверка истории: {e}")
+        log(pid, f"Ошибка проверки истории: {e}")
+
+
 def archive_shots(pid: str, n: int):
     d = DATA / pid
     for sub in ("images", "clips"):
@@ -627,12 +768,19 @@ def stale_images(p: dict) -> list[int]:
     return [int(k) for k in stale_keys(p) if "_" not in k]
 
 
+def not_needed(script: dict) -> set[str]:
+    """Кадры сцен, которые целиком занимает карта. Врезки и портреты карт рисовать всё равно надо."""
+    used = {k for sc in script["scenes"] if sc.get("map") for k in maps.images_of(sc["map"])}
+    return {sh["key"] for sc in script["scenes"] if whole_map(sc) for sh in shots.of_scene(sc)} - used
+
+
 def missing_images(p: dict) -> list[str]:
     """Планы, для которых нужно рисовать: нет ни кадра, ни клипа, либо кадр устарел."""
     d = DATA / p["id"]
     stale = set(stale_keys(p))
-    return [sh["key"] for sh in shots.of_script(p["script"]) if sh["key"] in stale or
-            (not (d / "images" / f"{sh['key']}.png").exists() and not list((d / "clips").glob(f"{sh['key']}.*")))]
+    skip = not_needed(p["script"])
+    return [sh["key"] for sh in shots.of_script(p["script"]) if sh["key"] not in skip and (sh["key"] in stale or
+            not (d / "images" / f"{sh['key']}.png").exists() and not list((d / "clips").glob(f"{sh['key']}.*")))]
 
 
 async def run_images(pid: str, only: str | None = None, force: bool = False):
@@ -641,7 +789,8 @@ async def run_images(pid: str, only: str | None = None, force: bool = False):
     imgdir.mkdir(exist_ok=True)
     p = load(pid)
     s = p["script"]
-    plan = shots.of_script(s)
+    skip = not_needed(s) - {only}
+    plan = [sh for sh in shots.of_script(s) if sh["key"] not in skip]
     style = s.get("style_bible", "")
     stale = set(stale_keys(p))
     failed = []
@@ -671,7 +820,7 @@ async def run_images(pid: str, only: str | None = None, force: bool = False):
                      IMAGE_PRICE_USD, f"план {key}")
             log(pid, f"Кадр {key} готов")
         have = sum(1 for sh in plan if (imgdir / f"{sh['key']}.png").exists())
-        left = len(stale_keys(load(pid)))
+        left = len(set(stale_keys(load(pid))) - skip)
         msg = f"{have}/{len(plan)} кадров" + (f", устарело {left}" if left else "")
         if failed:
             set_status(pid, "images", "error", f"{msg}. Не получились — {'; '.join(failed)}")
@@ -903,12 +1052,14 @@ def run_montage(pid: str, langs: list):
     lk = LookReq(**(p.get("look") or {}))
     zoom = ken_burns if KEN_BURNS else (lambda i, frames: None)
     try:
+        if FACT_GATE and (bad := sorted({x["n"] for x in facts.problems(s, p.get("facts"))})):
+            raise RuntimeError(f"история не сверена или есть ошибки в сценах {bad[:12]} — этап «Сценарий», кнопка «Проверить историю»")
         for lang in langs:
             bad = voice_fresh(p, lang)
             if bad:
                 raise RuntimeError(f"озвучка {lang} устарела для сцен {bad[:8]} — нажмите «Озвучить» ещё раз")
             media = [scene_media(d, sc) for sc in scenes]
-            empty = [sc["n"] for sc, m in zip(scenes, media) if not m]
+            empty = [sc["n"] for sc, m in zip(scenes, media) if not m and not sc.get("map")]
             if empty:
                 raise RuntimeError(f"нет клипа/кадра для сцен {empty[:12]}")
             work = d / "work" / lang
@@ -923,8 +1074,15 @@ def run_montage(pid: str, langs: list):
                 audio = d / "audio" / lang / f"{i:03d}.mp3"
                 if not audio.exists():
                     raise RuntimeError(f"нет озвучки {lang} для сцены {i}")
-                slots = shots.cuts(lines[i - 1], ffprobe_dur(audio) + 0.35, len(media[i - 1]))
-                used = media[i - 1][:len(slots)]
+                whole = ffprobe_dur(audio) + 0.35
+                if sc.get("map"):
+                    t, rest = maps.split(lines[i - 1], whole, sc["map"]["share"], len(media[i - 1]))
+                    slots = [t] + (shots.cuts(rest, whole - t, len(media[i - 1])) if rest else [])
+                    set_status(pid, "montage", "running", f"Монтаж {lang}: рисую карту сцены {i}/{n}")
+                    used = [map_clip(pid, sc, t + (shots.XFADE if rest else 0.1), lang)] + media[i - 1][:len(slots) - 1]
+                else:
+                    slots = shots.cuts(lines[i - 1], whole, len(media[i - 1]))
+                    used = media[i - 1][:len(slots)]
                 planned += len(used)
                 set_status(pid, "montage", "running", f"Монтаж {lang}: сцена {i}/{n}, планов {len(used)}")
                 dur = sum(slots)
@@ -984,6 +1142,7 @@ def run_montage(pid: str, langs: list):
                           "-t", f"{total:.2f}", "-movflags", "+faststart", str(final)], "звук")
             joined.unlink(missing_ok=True)
             (out / f"subs_{lang}.srt").write_text(smart.make_srt(lines, durs), "utf-8")
+            (out / "sources.txt").write_text(facts.sources_text(s, p.get("facts")), "utf-8")
             chs = smart.chapters(scenes, durs)
 
             def f(p):
@@ -1033,6 +1192,7 @@ class AutoReq(BaseModel):
     thumbnail: bool = True
     seo: bool = True
     shots: int = Field(1, ge=1, le=shots.MAX_SHOTS)  # планов на сцену; 1 — как в версии 4
+    maps: bool = True           # карты и схемы боя
 
 
 async def run_autopilot(pid: str, o: AutoReq):
@@ -1073,6 +1233,23 @@ async def run_autopilot(pid: str, o: AutoReq):
             await run_storyboard(pid, o.shots)
             if failed("script"):
                 return step("остановлен на раскадровке", "error")
+        if o.maps and not any(sc.get("map") for sc in load(pid)["script"]["scenes"]):
+            step("карты и схемы боя")
+            await run_maps(pid)
+            if failed("script"):
+                return step("остановлен на картах", "error")
+        if FACT_GATE:
+            for k in range(3):
+                step("сверяю факты с источниками" + (f", круг {k + 1}" if k else ""))
+                await run_facts(pid)
+                if failed("script"):
+                    return step("остановлен на проверке истории", "error")
+                p = load(pid)
+                bad = sorted({x["n"] for x in facts.problems(p["script"], p.get("facts"))})
+                if not bad or k == 2 or not fix_facts(pid):
+                    break
+            if bad:
+                return step(f"ждёт вас: факты в сценах {bad[:12]} не подтвердились источниками", "waiting")
         p = load(pid)
         d = DATA / pid
         missing = missing_images(p)
@@ -1087,7 +1264,7 @@ async def run_autopilot(pid: str, o: AutoReq):
             step(f"рисую {len(missing)} кадров")
             await run_images(pid)
             p = load(pid)
-            bare = [sc["n"] for sc in p["script"]["scenes"] if not scene_media(d, sc)]
+            bare = [sc["n"] for sc in p["script"]["scenes"] if not scene_media(d, sc) and not sc.get("map")]
             if bare or (failed("images") and len(missing_images(p)) == len(missing)):
                 return step(f"остановлен на кадрах: нет ни одного плана у сцен {bare[:12]}", "error")
         step("озвучка: " + ", ".join(o.langs))
@@ -1227,6 +1404,12 @@ def get_project(pid: str):
     p["stale_images"] = stale_images(p) if p.get("script") else []
     p["stale_shots"] = stale_keys(p) if p.get("script") else []
     p["look"] = LookReq(**(p.get("look") or {})).model_dump()
+    p["fact_problems"] = facts.problems(p.get("script"), p.get("facts"))
+    p["fact_gate"] = FACT_GATE
+    p["maps"] = {}
+    for f in sorted((d / "maps").glob("[0-9][0-9][0-9]_*.mp4"), key=lambda f: f.stat().st_mtime) if (d / "maps").exists() else []:
+        if ".part" not in f.name:
+            p["maps"][str(int(f.name[:3]))] = f.name
     p["stale_voice"] = {l: voice_fresh(p, l) for l in p["audio_langs"] if l in VOICES} if p.get("script") else {}
     p["spent_usd"] = round(sum(c.get("usd", 0) for c in p.get("costs", [])), 2)
     p["running"] = sorted(k for (i, k) in ACTIVE if i == pid)
@@ -1386,6 +1569,97 @@ async def upload_media(pid: str, files: list[UploadFile] = File(...)):
         clips_status(pid)
         log(pid, "Загружено: " + ", ".join(x["key"] for x in placed))
     return {"placed": placed, "skipped": skipped}
+
+
+class MapsReq(BaseModel):
+    force: bool = False
+
+
+def _need_script(pid: str, task: str = ""):
+    p = load(pid)
+    if not p.get("script"):
+        raise HTTPException(400, "Нет сценария")
+    if task and not llm.providers_for(task):
+        raise HTTPException(400, "Нет ключа ни Claude, ни Gemini")
+    return p
+
+
+def _need_scene(pid: str, n: int) -> dict:
+    sc = next((x for x in _need_script(pid)["script"]["scenes"] if x["n"] == n), None)
+    if not sc:
+        raise HTTPException(404, "Нет такой сцены")
+    return sc
+
+
+@app.get("/api/atlas")
+def get_atlas():
+    return {"cities": {k: v[2:] for k, v in maps.atlas.CITIES.items()}, "realms": {k: v[:3] for k, v in maps.atlas.REALMS.items()},
+            "plans": maps.PLANS}
+
+
+@app.post("/api/projects/{pid}/maps")
+def plan_maps(pid: str, req: MapsReq, bg: BackgroundTasks):
+    _need_script(pid, "maps")
+    launch(bg, pid, "script", run_maps, req.force, msg="карты в очереди")
+    return {"ok": True}
+
+
+@app.put("/api/projects/{pid}/maps/{n}")
+def set_map(pid: str, n: int, spec: dict):
+    _need_scene(pid, n)
+    try:
+        m = maps.normalize(spec)
+    except (ValueError, TypeError) as e:
+        raise HTTPException(400, str(e))
+    mutate(pid, lambda p: p["script"]["scenes"][n - 1].__setitem__("map", m))
+    return {"ok": True, "map": m}
+
+
+@app.delete("/api/projects/{pid}/maps/{n}")
+def drop_map(pid: str, n: int):
+    _need_scene(pid, n)
+    mutate(pid, lambda p: p["script"]["scenes"][n - 1].pop("map", None))
+    return {"ok": True}
+
+
+@app.post("/api/projects/{pid}/maps/{n}/preview")
+def preview_map(pid: str, n: int, bg: BackgroundTasks):
+    if not _need_scene(pid, n).get("map"):
+        raise HTTPException(400, "У сцены нет карты")
+    launch(bg, pid, "", run_map_preview, n, key="map")
+    return {"ok": True}
+
+
+@app.post("/api/projects/{pid}/facts")
+def check_history(pid: str, req: MapsReq, bg: BackgroundTasks):
+    _need_script(pid, "facts")
+    launch(bg, pid, "script", run_facts, req.force, msg="проверка истории в очереди")
+    return {"ok": True}
+
+
+@app.post("/api/projects/{pid}/facts/fix")
+def fix_history(pid: str, bg: BackgroundTasks):
+    if not (_need_script(pid, "facts").get("facts") or {}).get("fixes"):
+        raise HTTPException(400, "Исправлений нет: сначала проверьте историю")
+    launch(bg, pid, "script", run_fix_facts, msg="исправляю реплики")
+    return {"ok": True}
+
+
+class AcceptReq(BaseModel):
+    id: str
+    source: str = Field(min_length=3, max_length=300)    # книга, статья или ссылка, где это проверено
+
+
+@app.post("/api/projects/{pid}/facts/accept")
+def accept_fact(pid: str, req: AcceptReq):
+    def f(p):
+        c = next((c for c in (p.get("facts") or {}).get("claims") or [] if c["id"] == req.id), None)
+        if not c:
+            raise HTTPException(404, "Нет такого утверждения")
+        c["accepted"] = req.source
+    mutate(pid, f)
+    log(pid, f"Факт принят вручную, источник: {req.source}")
+    return {"ok": True}
 
 
 class StoryReq(BaseModel):

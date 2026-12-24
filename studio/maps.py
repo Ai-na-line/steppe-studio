@@ -1,0 +1,138 @@
+"""Живые карты и схемы боя. Рисуются на сервере (OpenCV + FFmpeg), без ИИ и без расходов.
+
+Карта сцены — словарь scene["map"], его проверяет normalize(). Рисует отдельный процесс:
+    python -m studio.maps задание.json выход.mp4
+Основа карты: Natural Earth (общественное достояние), studio/map_data."""
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+from . import atlas
+
+ENGINE = 1          # поднимите, если рисунок изменился: готовые карты перерисуются
+W, H, FPS = 1920, 1080, 30
+DATA = Path(__file__).parent / "map_data"
+LO0, LO1, LA0, LA1 = -10.0, 145.0, 15.0, 65.0
+PLANS = {"feint": "ложное отступление и окружение", "encircle": "окружение", "charge": "лобовой удар"}
+KEY = re.compile(r"\d{3}(_[2-9])?")
+_S = {"type": "string"}
+_L = {"type": "array", "items": _S}
+
+MAP_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["maps"], "properties": {"maps": {"type": "array", "items": {
+    "type": "object", "additionalProperties": False,
+    "required": ["n", "kind", "title", "realms", "neighbors", "cities", "route", "army", "count", "plan", "winner", "loser", "river"],
+    "properties": {"n": {"type": "integer"}, "kind": {"type": "string", "enum": ["map", "battle"]}, "title": _S, "realms": _L, "neighbors": _L,
+                   "cities": _L, "route": _L, "army": _S, "count": _S, "plan": {"type": "string", "enum": list(PLANS)},
+                   "winner": _S, "loser": _S, "river": {"type": "boolean"}}}}}}
+
+MAP_PROMPT = """Ты — картограф исторического канала. Выбери сцены, где карта или схема боя расскажет больше, чем картинка:
+походы, рост державы, расположение городов, торговые пути, битвы. Обычно это треть сцен, не больше половины.
+Для остальных сцен ничего не возвращай.
+
+kind="map":
+- realms: одна держава по порядку роста (например mongol_1206, mongol_1221) или несколько соседних улусов одного года.
+- neighbors: другие земли того же времени, фоном. cities: города из реплики. route: города похода по порядку, если войско или
+  караван идёт. army: кто идёт (EN, заглавными, до 24 знаков). count: численность, ТОЛЬКО если она есть в реплике.
+kind="battle": только для конкретной битвы из реплики.
+- plan — ТОЛЬКО если такой ход битвы известен из источников; иначе схему боя не делай, дай карту места.
+- plan: feint (ложное отступление и окружение), encircle (окружение), charge (лобовой удар). winner и loser: стороны (EN,
+  заглавными, до 22 знаков). river: стоит ли поле у реки.
+title: место и год (EN, до 32 знаков), например "KALKA RIVER, 1223". Ненужные поля оставляй пустыми.
+Используй ТОЛЬКО id из атласа. Нет подходящей земли или города — не добавляй.
+Год земли в атласе должен совпадать со временем сцены (разница не больше 15 лет): карта с чужими границами хуже, чем без карты.
+
+{atlas}
+
+СЦЕНЫ:
+{scenes}
+"""
+
+
+def normalize(raw) -> dict:
+    """Проверяет карту и убирает лишнее. Ошибку объясняет словами."""
+    if not isinstance(raw, dict):
+        raise ValueError("карта должна быть объектом JSON")
+    s = lambda k, n: re.sub(r"\s+", " ", str(raw.get(k) or "")).strip()[:n]  # noqa: E731
+    kind = raw.get("kind")
+    if kind not in ("map", "battle"):
+        raise ValueError('kind должен быть "map" или "battle"')
+    out = {"kind": kind, "title": s("title", 40), "share": min(1.0, max(0.4, float(raw.get("share") or 1)))}
+    if kind == "battle":
+        out.update(plan=raw.get("plan") if raw.get("plan") in PLANS else "feint", winner=s("winner", 26), loser=s("loser", 26),
+                   river=bool(raw.get("river")), note=s("note", 60))
+        if not out["winner"] or not out["loser"]:
+            raise ValueError("у схемы боя нужны обе стороны: winner и loser")
+        out["insets"] = [k for k in raw.get("insets") or [] if isinstance(k, str) and KEY.fullmatch(k)][:2]
+    else:
+        for f, src, cap in (("realms", atlas.REALMS, 6), ("neighbors", atlas.REALMS, 5), ("cities", atlas.CITIES, 10)):
+            ids = [x for x in raw.get(f) or [] if isinstance(x, str)]
+            bad = [x for x in ids if x not in src]
+            if bad:
+                raise ValueError(f"{f}: нет в атласе — {', '.join(bad[:5])}")
+            out[f] = list(dict.fromkeys(ids))[:cap]
+        out["neighbors"] = [x for x in out["neighbors"] if x not in out["realms"]]
+        out["route"] = []
+        for x in (raw.get("route") or [])[:24]:
+            if isinstance(x, str) and x in atlas.CITIES:
+                out["route"].append(x)
+            elif isinstance(x, (list, tuple)) and len(x) == 2 and LO0 < float(x[0]) < LO1 and LA0 < float(x[1]) < LA1:
+                out["route"].append([round(float(x[0]), 2), round(float(x[1]), 2)])
+            else:
+                raise ValueError(f"route: не понимаю точку {x}")
+        if len(out["route"]) == 1:
+            out["cities"], out["route"] = list(dict.fromkeys(out["cities"] + [x for x in out["route"] if isinstance(x, str)])), []
+        out.update(army=s("army", 26), count=s("count", 14))
+        if not (out["realms"] or out["cities"] or out["route"]):
+            raise ValueError("на карте ничего нет: добавьте realms, cities или route")
+    for f in ("portrait", "portrait2"):   # [ключ кадра, центр x, центр y, радиус] в долях ширины и высоты
+        v = raw.get(f)
+        if isinstance(v, (list, tuple)) and len(v) == 4 and KEY.fullmatch(str(v[0])):
+            out[f] = [v[0]] + [min(1.0, max(0.02, float(q))) for q in v[1:]]
+    return out
+
+
+def split(text: str, dur: float, share: float, count: int) -> tuple[float, str]:
+    """Сколько секунд показывать карту и какой текст остаётся кадрам. (dur, "") — карта на всю сцену."""
+    if share >= .99 or not count or dur * (1 - share) < 2.6:
+        return dur, ""
+    ends = [(m.end() / len(text) * dur, m.end()) for m in re.finditer(r"[.!?;:,—](?=\s)", text)]
+    want = dur * share
+    t, pos = min(ends, key=lambda e: abs(e[0] - want), default=(want, int(len(text) * share)))
+    if abs(t - want) > 1.6 or dur - t < 2.4 or t < 3:
+        t, pos = want, int(len(text) * share)
+    return t, text[pos:].strip() or text
+
+
+def images_of(spec: dict) -> list:
+    return [spec[f][0] for f in ("portrait", "portrait2") if spec.get(f)] + spec.get("insets", [])
+
+
+def fingerprint(spec: dict, dur: float, lang: str, imgdir: Path) -> str:
+    st = [(k, int((imgdir / f"{k}.png").stat().st_mtime)) for k in images_of(spec) if (imgdir / f"{k}.png").exists()]
+    lang = "ru" if lang == "ru" and spec["kind"] == "map" else "en"
+    return hashlib.sha1(json.dumps([ENGINE, spec, round(dur, 2), lang, st], sort_keys=True).encode()).hexdigest()[:12]
+
+
+def render(spec: dict, dur: float, lang: str, imgdir: Path, out: Path) -> Path:
+    """Запускает рисование отдельным процессом: память возвращается, панель не подвисает."""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    job, tmp = out.with_suffix(".json"), out.with_suffix(".part.mp4")
+    job.write_text(json.dumps({"spec": spec, "dur": dur, "lang": lang, "images": str(imgdir)}, ensure_ascii=False), "utf-8")
+    r = subprocess.run([sys.executable, "-m", "studio.maps", str(job), str(tmp)], cwd=Path(__file__).parent.parent,
+                       capture_output=True, text=True, encoding="utf-8", errors="replace")
+    job.unlink(missing_ok=True)
+    if r.returncode or not tmp.exists():
+        tmp.unlink(missing_ok=True)
+        raise RuntimeError(f"карта: {r.stderr.strip()[-400:]}")
+    os.replace(tmp, out)
+    return out
+
+
+# ====================================================================== рисование (только в отдельном процессе)
+if __name__ == "__main__":
+    from .maps_draw import main
+    main(sys.argv[1], sys.argv[2])

@@ -57,7 +57,7 @@ ul{margin:4px 0 10px 18px;padding:0}
   <a href="/music/" style="display:block;padding:10px;color:#99f5d8">♫ Steppe Music · Студия</a>
   <a href="/shorts/" style="display:block;padding:10px;color:#ffb481">▶ Simulation Lab · Shorts · YouTube</a>
   <a href="/race/" style="display:block;padding:10px;color:#c1fa55">▶ 3D-гонки · Neon Rush</a>
-  <div class="sub">Конвейер роликов · v5.0 (GitHub)</div>
+  <div class="sub">Конвейер роликов · v5.1 (GitHub)</div>
   <a href="/city" style="display:block;margin-top:12px;padding:8px 10px;border:1px solid var(--gold);border-radius:6px;color:var(--gold);text-decoration:none;font-weight:600;text-align:center">AI City · штаб агентов</a>
   <div style="margin:18px 0 8px" class="lbl">Новый проект</div>
   <input id="npName" placeholder="Название (напр. Битва на Калке)">
@@ -157,17 +157,31 @@ function vScript(){const s=P.script,rv=P.review;let ch="";panel(`
    <button onclick="act('script',{minutes:+$('#mins').value,review:$('#rvOn').checked})" ${P.summary?"":"disabled"}>${s?"Написать заново":"Написать сценарий"}</button>
    ${s?`<button class="ghost" onclick="act('review')">Отредактировать ещё раз</button><button class="ghost" onclick="editJSON()">Редактировать JSON</button>`:""}
    ${s?`<button onclick="story()">${s.scenes.some(c=>(c.shots||[]).length)?"Раскадровка заново":"Раскадровка: 3 плана на сцену"}</button>`:""}
+   ${s?`<button onclick="act('maps',{force:false})">Придумать карты</button><button onclick="act('facts',{force:false})">Проверить историю</button>`:""}
    ${P.script_draft?`<button class="ghost" onclick="act('script/revert')" title="Поменять местами текущую версию и предыдущую">⇄ Предыдущая версия</button>`:""}</div>
   ${rv?`<div class="card" style="margin-top:14px;background:#17130f"><div class="row"><div class="score">${rv.score}/10</div><div class="sub">хук ${rv.hook_score}/10 · переписано сцен: ${rv.changed} · ${esc(rv.model)}${rv.stale?" · <span class='err'>сценарий менялся после редактуры</span>":""}</div></div>
    <p>${esc(rv.verdict)}</p>
    ${(rv.issues||[]).length?`<div class="lbl">Замечания</div><ul>${rv.issues.map(x=>`<li><span class="badge">${esc(x.kind)}</span>сцена ${x.scene}: ${esc(x.problem)} <span class="sub">→ ${esc(x.fix)}</span></li>`).join("")}</ul>`:""}
    ${(rv.fact_flags||[]).length?`<div class="lbl">Проверка фактов (${rv.unsupported} требуют внимания)</div>${rv.fact_flags.slice().sort((a,b)=>(a.verdict=="supported")-(b.verdict=="supported")).map(f=>`<div class="flag"><span class="badge ${VERD[f.verdict][0]}">${VERD[f.verdict][1]}</span>сц. ${f.scene}: ${esc(f.claim)} <span class="sub">${esc(f.note)}</span></div>`).join("")}`:""}</div>`:""}
+  ${s?factsBox():""}
   ${s?`<h3>${esc(s.title)}</h3><div class="sub">${esc(s.title_ru)} · ${s.scenes.length} сцен · ≈ ${Math.round((s.est_seconds||0)/60*10)/10} мин озвучки</div><p><b>Хук:</b> ${esc(s.hook)}</p>
    <p class="sub"><b>Стиль:</b> ${esc(s.style_bible)}</p>
    ${(s.warnings||[]).length?`<div class="warn">${s.warnings.map(esc).join("<br>")}</div>`:""}
    <div class="lbl">Проверить перед публикацией</div><ul>${(s.fact_check||[]).map(x=>`<li>${esc(x)}</li>`).join("")}</ul>
    ${(s.scenes||[]).map(c=>{const h=c.chapter&&c.chapter!=ch?`<div class="chap">${esc(ch=c.chapter)}</div>`:"";return h+`<p><b style="color:var(--gold)">${c.n}.</b> ${esc(c.narration)}</p>${(c.shots||[]).length?`<ul class="sub">${shotsOf(c).slice(1).map((h,i)=>`<li>план ${i+2}: ${esc(h.beat)}</li>`).join("")}</ul>`:""}`}).join("")}`:""}
   <div id="ed"></div>`)}
+const HIST={confirmed:["g","подтверждено"],imprecise:["y","неточно"],wrong:["r","ошибка"],not_found:["r","нет в источниках"]};
+function factsBox(){const f=P.facts||{},bad=P.fact_problems||[],cl=f.claims||[],own=P.script.scenes.filter(c=>c.sources&&!bad.some(b=>b.n==c.n));
+  const un=[...new Set(bad.filter(b=>b.why=="не проверена").map(b=>b.n))],fx=Object.keys(f.fixes||{}).filter(n=>bad.some(b=>b.n==n&&b.id));
+  const link=(t,u)=>/^https?:/.test(u)?`<a style="color:var(--gold)" href="${esc(u)}" target="_blank" rel="noopener">${esc(t||u)}</a>`:esc(t||u);
+  return`<div class="card" style="margin-top:14px;background:#17130f"><div class="lbl">Сверка с историей</div>
+  <p class="sub">Каждая дата, имя, событие и карта ищется в энциклопедии и подтверждается дословной цитатой.${P.fact_gate?" Пока есть ошибки, видео не собирается.":""}</p>
+  ${bad.length?`<div class="warn">${un.length?`Не проверены сцены: ${un.join(", ")}. `:""}${bad.length-un.length?`Требуют внимания: ${bad.filter(b=>b.id).length}.`:""}</div>`:`<p>✅ Все факты подтверждены</p>`}
+  ${fx.length?`<button onclick="if(confirm('Заменить реплики сцен ${fx.join(", ")} исправленными? Прежний текст останется в «Предыдущей версии».'))act('facts/fix')">Исправить по источникам (${fx.length})</button>`:""}
+  ${cl.slice().sort((a,b)=>(a.verdict=="confirmed"||!!a.accepted)-(b.verdict=="confirmed"||!!b.accepted)||a.n-b.n).map(c=>`<div class="flag"><span class="badge ${c.accepted?"g":HIST[c.verdict][0]}">${c.accepted?"принято вами":HIST[c.verdict][1]}</span>сц. ${c.n}: ${esc(c.claim)} <span class="sub">${esc(c.accepted||c.note)}${c.url?` · ${link(c.title,c.url)}`:""}</span>
+   ${c.verdict!="confirmed"&&!c.accepted?`<a href="#" class="sub" onclick="event.preventDefault();okFact('${esc(c.id)}')">у меня есть источник</a>`:""}</div>`).join("")}
+  ${own.map(c=>c.sources.map(x=>`<div class="flag"><span class="badge g">сверено</span>сц. ${c.n}: ${esc(x.claim)} <span class="sub">${esc(x.note)} · ${link(x.title,x.url)}</span></div>`).join("")).join("")}</div>`}
+async function okFact(id){const source=prompt("Где это подтверждено? Книга, статья или ссылка:");if(source)await act("facts/accept",{id,source})}
 async function story(){const have=P.script.scenes.some(c=>(c.shots||[]).length);
   if(have&&!confirm("Придумать планы заново для всех сцен? Готовые кадры и клипы дополнительных планов уйдут в архив проекта."))return;
   await act("storyboard",{per:3,force:have})}
@@ -188,7 +202,25 @@ function vImages(){const s=P.script;if(!s)return panel("<h2>4. Кадры</h2><p
    <div class="row" style="justify-content:space-between"><b style="color:var(--gold)">${lab}${st.includes(h.key)?' <span class="badge r">устарел</span>':""}</b>
    <span>${f?`<a href="${u}" download="${fileName(h.key)}.png" class="sub">скачать</a> · `:""}<a href="#" class="sub" onclick="event.preventDefault();act('shots/${h.key}/image')">${f?"перерисовать":"нарисовать"}</a></span></div>
    ${f?`<a href="${u}" target="_blank"><img src="${u}" alt="Кадр ${lab}" loading="lazy" style="width:100%;border-radius:6px;margin-top:6px"></a>`:`<div class="drop" style="margin-top:6px;aspect-ratio:16/9;display:flex;align-items:center;justify-content:center">нет кадра</div>`}
-   <div class="sub" style="font-size:12px;margin-top:4px">${esc(i?h.beat:c.narration.slice(0,140))}</div></div>`}).join("")).join("")}</div>`)}
+   <div class="sub" style="font-size:12px;margin-top:4px">${esc(i?h.beat:c.narration.slice(0,140))}</div></div>`}).join("")).join("")}</div>${mapsBox()}`)}
+
+const PLN={feint:"ложное отступление",encircle:"окружение",charge:"лобовой удар"};
+function mapsBox(){const s=P.script,A=P.maps||{},E=P.map_errors||{};
+  const say=m=>m.kind=="battle"?`схема боя: ${PLN[m.plan]}, ${m.winner} — ${m.loser}`:`карта: ${[...m.realms,...m.cities,...m.route.filter(x=>typeof x=="string")].join(", ")}`;
+  return`<h2 style="margin-top:28px">Карты и схемы боя</h2><p class="sub">Рисует сам сервер, бесплатно. Карта идёт в начале сцены (или на всю сцену), потом кадры. Границы степных держав приблизительные, об этом написано на карте.</p>
+  <button onclick="act('maps',{force:false})">Придумать карты</button>
+  <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px;margin-top:14px">${s.scenes.map(c=>{const m=c.map,f=A[c.n];return m?`<div style="background:#0f0d0a;border-radius:8px;padding:8px;border-top:2px solid var(--gold)">
+   <b style="color:var(--gold)">${c.n}</b> <span class="sub">${esc(say(m))} · ${Math.round(m.share*100)}% сцены</span>
+   ${f?`<video controls preload="metadata" style="width:100%;border-radius:6px;margin-top:6px" src="/files/${P.id}/maps/${f}"></video>`:""}
+   ${E[c.n]?`<div class="err">${esc(E[c.n])}</div>`:""}
+   <div class="row" style="margin-top:6px"><button class="ghost" onclick="act('maps/${c.n}/preview')">${f?"Перерисовать":"Посмотреть"}</button><button class="ghost" onclick="editMap(${c.n})">Изменить</button><button class="ghost" onclick="dropMap(${c.n})">Убрать</button></div></div>`
+   :`<div style="background:#0f0d0a;border-radius:8px;padding:8px"><b>${c.n}</b> <span class="sub">${esc(c.narration.slice(0,90))}…</span> <a href="#" class="sub" onclick="event.preventDefault();editMap(${c.n})">добавить карту</a></div>`}).join("")}</div><div id="med"></div>`}
+async function editMap(n){const A=await api("/api/atlas"),m=P.script.scenes[n-1].map||{kind:"map",title:"",share:1,realms:[],neighbors:[],cities:[],route:[],army:"",count:""};
+  $("#med").innerHTML=`<h3>Карта сцены ${n}</h3><textarea id="sj" rows="14">${esc(JSON.stringify(m,null,1))}</textarea><div class="row" style="margin:8px 0"><button onclick="saveMap(${n})">Сохранить</button></div>
+  <p class="sub">share: доля сцены под карту (1 — вся). Земли: ${Object.entries(A.realms).map(([k,v])=>`<b>${k}</b> ${esc(v[2])}, ${esc(v[0])}`).join("; ")}.<br>Города: ${Object.entries(A.cities).map(([k,v])=>`<b>${k}</b> ${esc(v[1])}`).join(", ")}.<br>Схема боя: kind "battle", plan ${Object.entries(A.plans).map(([k,v])=>`<b>${k}</b> ${esc(v)}`).join(", ")}, winner, loser, river, insets.</p>`;$("#med").scrollIntoView()}
+async function saveMap(n){let m;try{m=JSON.parse($("#sj").value)}catch(e){return alert("Ошибка JSON: "+e.message)}
+  try{await api(`/api/projects/${P.id}/maps/${n}`,{method:"PUT",body:JSON.stringify(m)})}catch(e){return alert(e.message)}await act(`maps/${n}/preview`)}
+async function dropMap(n){if(!confirm(`Убрать карту сцены ${n}?`))return;try{await api(`/api/projects/${P.id}/maps/${n}`,{method:"DELETE"})}catch(e){alert(e.message)}await refresh()}
 
 function vScenes(){const s=P.script;if(!s)return panel("<h2>5. Анимация</h2><p class='sub'>Сначала сценарий.</p>");
   const plan=allShots(),have=plan.filter(h=>fileOf(P.clips,h.key)).length;

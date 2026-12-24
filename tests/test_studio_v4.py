@@ -127,6 +127,8 @@ async def fake_ask(task, prompt, schema, parts=None, on_switch=None):
             "fact_flags": [{"scene": 5, "claim": "1223", "verdict": "supported", "note": ""}],
             "revised_scenes": [{"n": 1, "chapter": "Intro", "narration": "A stronger opening line for the film.",
                                 "image_prompt": "img 1 revised", "motion_prompt": "push"}], "revised_hook": "H2"}
+    elif task == "maps":
+        data = {"maps": []}
     elif task == "translate":
         src = json.loads(prompt.split("ВХОД:\n", 1)[1])
         data = {"lines": [f"RU {x}" for x in src]}
@@ -154,6 +156,7 @@ def studio(tmp_path, monkeypatch):
     monkeypatch.setattr(app.llm, "ask_json", fake_ask)
     monkeypatch.setattr(app.llm, "ANTHROPIC_KEY", "x")
     monkeypatch.setattr(app.llm, "GEMINI_KEY", "y")
+    monkeypatch.setattr(app, "FACT_GATE", False)   # сверку с историей проверяет test_studio_maps
 
     async def fake_image(prompt, ref=None):
         return png_bytes()
@@ -237,7 +240,7 @@ def test_full_pipeline(studio):
 
     p = c.get(f"/api/projects/{pid}").json()
     assert p["spent_usd"] > 0.3  # 7 кадров по $0.05 + вызовы моделей
-    assert c.get("/healthz").json()["version"] == "5.0"
+    assert c.get("/healthz").json()["version"] == "5.1"
     cfg = c.get("/api/config").json()
     assert cfg["keys"]["claude"] and cfg["labels"]["script"].startswith("Claude")
 
