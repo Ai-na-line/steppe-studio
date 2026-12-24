@@ -16,7 +16,8 @@ def depth_of(bgr):
     """0 — далеко, 1 — у самой камеры."""
     import onnxruntime as ort
     o = ort.SessionOptions()
-    o.intra_op_num_threads = 4
+    o.intra_op_num_threads = 2
+    o.enable_cpu_mem_arena = o.enable_mem_pattern = False      # на сервере 4 ГБ на всех: память сразу возвращаем
     s = ort.InferenceSession(str(MODEL), o, providers=["CPUExecutionProvider"])
     x = cv2.resize(bgr, (924, 518), interpolation=cv2.INTER_AREA)[..., ::-1] / 255.
     x = ((x - [.485, .456, .406]) / [.229, .224, .225]).transpose(2, 0, 1)[None].astype(np.float32)
@@ -56,6 +57,8 @@ class Scene:
         c = np.s_[:H // 2, :W // 2]                                  # центры пикселей уменьшенного вдвое поля
         self.xq, self.yq = self.X[c] * 2 + .5 - W / 2, self.Y[c] * 2 + .5 - H * .52
         self.dq = cv2.resize(self.d, (W // 2, H // 2), interpolation=cv2.INTER_AREA) - self.mid
+        self.xq, self.yq, self.dq = (np.ascontiguousarray(a, np.float32) for a in (self.xq, self.yq, self.dq))
+        self.xd, self.yd = self.xq * self.dq, self.yq * self.dq
         self.flows = [f for f in (self._sky(), self._fire()) if f]
         self.parts = self._particles()
         self.fog = None
@@ -146,7 +149,7 @@ class Scene:
             add(130 if many else 46, "dot", (.1, 1.2), (1.2, 3.4), (10, 60 if many else 26), (-14, 10), (150, 200, 235), .42 if many else .26)
         return out
 
-    def _draw(self, img, p, t):
+    def _draw(self, p, t):
         lay = np.zeros((H // 2, W // 2), np.uint8)
         x = (p["x"] + p["vx"] * t + 14 * np.sin(t * 1.1 + p["p"]) * (p["kind"] == "dot") + 100) % (W + 200) - 100
         y = (p["y"] + p["vy"] * t + 50) % (H + 100) - 50
@@ -160,19 +163,23 @@ class Scene:
                 cv2.line(lay, a, b, 200, 1, cv2.LINE_AA, 4)
             else:
                 cv2.circle(lay, a, max(6, int(p["s"][i] * 8)), c, -1, cv2.LINE_AA, 4)
-        self._tint(img, cv2.resize(cv2.GaussianBlur(lay, (0, 0), .8), (W, H), interpolation=cv2.INTER_LINEAR), p["c"], p["a"])
+        self._add(cv2.GaussianBlur(lay, (0, 0), .8), p["c"], p["a"])
 
-    @staticmethod
-    def _tint(img, lay, col, a):
-        y0 = np.where(lay.max(1) > 2)[0]
-        if len(y0):
-            s = np.s_[y0[0]:y0[-1] + 1]
-            m = lay[s].astype(np.float32) * (a / 255)
-            solid = np.empty_like(img[s])
-            solid[:] = col
-            img[s] = cv2.blendLinear(solid, img[s], m, 1 - m)
+    def _add(self, lay, col, a):
+        """Копит частицы в одном полупрозрачном слое (половинный размер), чтобы накладывать его на кадр один раз."""
+        m = cv2.merge([lay] * 3)
+        rest = cv2.subtract((255,) * 4, m) if a >= 1 else cv2.convertScaleAbs(m, alpha=-a, beta=255)
+        ink = cv2.multiply(m, tuple(c * a / 255 for c in col) + (0,))
+        self.keep = rest if self.keep is None else cv2.multiply(self.keep, rest, scale=1 / 255)
+        self.ink = ink if self.ink is None else cv2.add(cv2.multiply(self.ink, rest, scale=1 / 255), ink)
 
-    def _sparks(self, img, t):
+    def _lay(self, img):
+        if self.keep is None:
+            return img
+        keep, ink = (cv2.resize(x, (W, H), interpolation=cv2.INTER_LINEAR) for x in (self.keep, self.ink))
+        return cv2.add(cv2.multiply(img, keep, scale=1 / 255), ink)
+
+    def _sparks(self, t):
         lay = np.zeros((H // 2, W // 2), np.uint8)
         r = np.random.default_rng(5)
         for x0, y0, size in self.hot:
@@ -182,8 +189,7 @@ class Scene:
                 x = x0 + r.uniform(-.35, .35) * size + vx * u * life + 13 * np.sin(u * 9 + ph * 6)
                 y = y0 - vy * u * life
                 cv2.circle(lay, (int(x * 8), int(y * 8)), int(r.uniform(6, 15)), int(255 * min(1, 6 * u) * (1 - u) ** .8), -1, cv2.LINE_AA, 4)
-        up = cv2.resize(lay, (W, H), interpolation=cv2.INTER_LINEAR)
-        self._tint(img, cv2.max(up, cv2.GaussianBlur(up, (0, 0), 4)), (70, 165, 255), .95)
+        self._add(cv2.max(lay, cv2.GaussianBlur(lay, (0, 0), 2)), (70, 165, 255), .95)
 
     # --- камера
     def _camera(self, img, t):
@@ -204,14 +210,13 @@ class Scene:
         px += 2.2 * np.sin(t * .9)                                    # едва заметное дыхание камеры
         py += 1.6 * np.sin(t * .7 + 1)
         # координата источника = центр + (точка − центр) / масштаб − сдвиг·глубина; считаем на четверти пикселей, поле гладкое
-        k = 1 / z0 - z1 * self.dq
-        mx = W / 2 + self.xq * k - px * (self.dq + .25)
-        my = H * .52 + self.yq * k - py * (self.dq + .25)
-        mx, my = (cv2.resize(m.astype(np.float32), (W, H), interpolation=cv2.INTER_LINEAR) for m in (mx, my))
+        mx = cv2.addWeighted(self.xq, 1 / z0, self.xd, -z1, W / 2 - px * .25)
+        my = cv2.addWeighted(self.yq, 1 / z0, self.yd, -z1, H * .52 - py * .25)
+        mx, my = (cv2.resize(cv2.scaleAdd(self.dq, -float(p), m), (W, H), interpolation=cv2.INTER_LINEAR) for p, m in ((px, mx), (py, my)))
         return cv2.remap(img, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
 
     def frame(self, t):
-        img = self.im.copy()
+        img, self.keep, self.ink = self.im.copy(), None, None
         for f in self.flows:
             self._apply_flow(img, f, t)
         if self.fog is not None:
@@ -224,10 +229,10 @@ class Scene:
             g = .22 + .10 * np.sin(t * 9.1) + .07 * np.sin(t * 15.7 + 1) + .05 * np.sin(t * 23.3 + 2)
             img = cv2.addWeighted(img, 1, self.lit, float(g), 0)
         for p in self.parts:
-            self._draw(img, p, t)
+            self._draw(p, t)
         if hasattr(self, "lit"):
-            self._sparks(img, t)
-        return self._camera(img, t)
+            self._sparks(t)
+        return self._camera(self._lay(img), t)
 
     def _air(self):
         band = self.im[int(H * .35):int(H * .65)].reshape(-1, 3)
@@ -260,14 +265,14 @@ class Scene:
 
 def main(job_path, out):
     job = json.loads(Path(job_path).read_text("utf-8"))
-    cv2.setNumThreads(4)
+    cv2.setNumThreads(2)          # больше потоков почти не ускоряют, а соседям мешают
     im = cv2.imdecode(np.fromfile(job["image"], np.uint8), cv2.IMREAD_COLOR)
     if im is None:
         raise SystemExit("картинка не читается")
     sc, wav = Scene(im, job["dur"], job["move"], job["fx"]), Path(out).with_suffix(".wav")
     sc.sound(wav)
     p = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-", "-i", str(wav),
-                          "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k", "-shortest", str(out)], stdin=subprocess.PIPE)
+                          "-c:v", "libx264", "-preset", "veryfast", "-threads", "2", "-crf", "18", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k", "-shortest", str(out)], stdin=subprocess.PIPE)
     try:
         for i in range(int(round(job["dur"] * FPS))):
             p.stdin.write(sc.frame(i / FPS).tobytes())

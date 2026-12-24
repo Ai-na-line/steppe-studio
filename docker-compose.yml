@@ -6,6 +6,7 @@ services:
     pull_policy: build
     build: .
     restart: unless-stopped
+    cpu_shares: 256                 # сервер общий: при нехватке процессора сначала работают другие программы
     ports:
       - "${HOST_PORT:-8080}:8080"   # порт на Asustor; поменяйте HOST_PORT, если 8080 занят
     environment:

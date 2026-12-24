@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -45,7 +46,8 @@ def render(img: Path, dur: float, move: str, fx: list, out: Path) -> Path:
     out.parent.mkdir(parents=True, exist_ok=True)
     job, tmp = out.with_suffix(".json"), out.with_suffix(".part.mp4")
     job.write_text(json.dumps({"image": str(img), "dur": dur, "move": move, "fx": fx}), "utf-8")
-    r = subprocess.run([sys.executable, "-m", "studio.motion", str(job), str(tmp)], cwd=Path(__file__).parent.parent,
+    low = ["nice", "-n", "15"] if shutil.which("nice") and os.name == "posix" else []      # уступаем процессор остальным программам сервера
+    r = subprocess.run([*low, sys.executable, "-m", "studio.motion", str(job), str(tmp)], cwd=Path(__file__).parent.parent,
                        capture_output=True, text=True, encoding="utf-8", errors="replace")
     job.unlink(missing_ok=True)
     if r.returncode or not tmp.exists():

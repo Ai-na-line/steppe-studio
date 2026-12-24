@@ -657,7 +657,9 @@ def live_clip(pid: str, img: Path, sh: dict, dur: float, move: str) -> Path:
     out = box / f"{img.stem}.{motion.fingerprint(img, dur, move, fx)}.mp4"
     try:
         if not out.exists():
+            t = time.time()
             motion.render(img, dur, move, fx, out)
+            log(pid, f"Ожил план {img.stem}: {dur:.1f} с видео за {time.time() - t:.0f} с")
             for old in sorted(box.glob(f"{img.stem}.*.mp4"), key=lambda f: -f.stat().st_mtime)[3:]:
                 old.unlink(missing_ok=True)
         return out
@@ -1142,7 +1144,7 @@ def run_montage(pid: str, langs: list):
                     if live:
                         set_status(pid, "montage", "running", f"Монтаж {lang}: оживляю кадры сцены {i}/{n}")
                     by_key = {sh["key"]: sh for sh in shots.of_scene(sc)}
-                    with ThreadPoolExecutor(2) as pool:
+                    with ThreadPoolExecutor(1) as pool:
                         jobs = {j: pool.submit(live_clip, pid, used[j], by_key.get(used[j].stem, {}), slots[j] + (shots.XFADE if j < len(used) - 1 else 0.1),
                                                motion.MOVES[(shot_no + j) % len(motion.MOVES)]) for j in live}
                     used = [jobs[j].result() if j in jobs else m for j, m in enumerate(used)]
