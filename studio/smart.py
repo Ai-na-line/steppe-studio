@@ -168,6 +168,9 @@ def normalize_script(s: dict) -> dict:
             sc[k] = str(sc.get(k) or "").strip()
         if not sc["narration"]:
             raise ValueError(f"Сцена {i}: пустой текст диктора")
+        if "shots" in sc:
+            from .shots import clean
+            sc["shots"] = clean(sc["shots"])
         chapter = str(sc.get("chapter") or chapter).strip() or chapter
         sc["chapter"] = chapter
         w = words(sc["narration"])
@@ -191,6 +194,7 @@ def apply_review(script: dict, review: dict) -> tuple[dict, int]:
             for k in ("narration", "image_prompt", "motion_prompt", "chapter"):
                 if r.get(k):
                     old[k] = r[k]
+            old.pop("shots", None)  # планы снимали старый текст — раскадровку надо сделать заново
             changed += 1
     if review.get("revised_hook"):
         script["hook"] = review["revised_hook"]

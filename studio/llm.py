@@ -48,9 +48,9 @@ SERVER_FALLBACK_MODELS = {"claude-fable-5-2", "claude-fable-5-1", "claude-opus-5
 
 # Насколько глубоко думать на каждой задаче (effort): сценарий и редактура — главное
 TASK_EFFORT = {"script": "high", "review": "high", "translate": "low", "seo": "medium",
-               "summary": "medium"}
+               "summary": "medium", "shots": "medium"}
 # Задачи, которые лучше делает Claude, если ключ есть
-CLAUDE_TASKS = {"script", "review", "translate", "seo"}
+CLAUDE_TASKS = {"script", "review", "translate", "seo", "shots"}
 
 SYSTEM = ("You are the writers' room of a documentary YouTube channel. You write vivid, "
           "accurate narration, respect historical facts, never invent quotes or numbers, and "

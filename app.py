@@ -24,10 +24,10 @@ from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from studio import llm, smart
+from studio import cut, llm, shots, smart
 from studio.llm import GEMINI_KEY, post_retry
 
-VERSION = "4.0"
+VERSION = "5.0"
 BASE = Path(__file__).parent
 ROOT_DATA = Path(os.getenv("DATA_DIR", BASE / "data"))
 DATA = ROOT_DATA / "projects"
@@ -502,6 +502,47 @@ async def run_script(pid: str, minutes: int, review: bool = True):
         log(pid, f"Ошибка сценария: {e}")
 
 
+async def run_storyboard(pid: str, per: int = 3, force: bool = False):
+    """Разворачивает сцены в несколько планов. Готовые раскадровки не трогает, если не попросили."""
+    try:
+        p = load(pid)
+        s = p["script"]
+        todo = [sc for sc in s["scenes"] if force or not sc.get("shots")]
+        added = 0
+        for k in range(0, len(todo), 8):
+            part = todo[k:k + 8]
+            set_status(pid, "script", "running", f"Раскадровка: сцены {k + 1}–{k + len(part)} из {len(todo)}")
+            src = [{f: sc.get(f, "") for f in ("n", "narration", "image_prompt", "motion_prompt")} for sc in part]
+            data, meta = await llm.ask_json("shots", shots.STORYBOARD_PROMPT.format(
+                angle=CHANNEL_ANGLE, per=per, extra=per - 1, style=s.get("style_bible", ""),
+                scenes=json.dumps(src, ensure_ascii=False)), shots.STORYBOARD_SCHEMA, on_switch=lambda m: log(pid, m))
+            track(pid, "раскадровка", meta)
+            want = {sc["n"] for sc in part}
+            data["scenes"] = [x for x in data["scenes"] if x["n"] in want]
+            for x in data["scenes"]:
+                x["shots"] = x["shots"][:per - 1]
+            # старые планы этих сцен больше не подходят: клипы и кадры не удаляем, а убираем в архив
+            for sc in part:
+                archive_shots(pid, sc["n"])
+            mutate(pid, lambda p: shots.apply_storyboard(p["script"], data))
+            added += sum(len(x["shots"]) for x in data["scenes"])
+        total = len(shots.of_script(load(pid)["script"]))
+        set_status(pid, "script", "done", f"{len(s['scenes'])} сцен, {total} планов")
+        set_status(pid, "images", "waiting", "Нарисуйте кадры новых планов")
+        log(pid, f"Раскадровка готова: добавлено планов {added}")
+    except Exception as e:
+        set_status(pid, "script", "error", str(e))
+        log(pid, f"Ошибка раскадровки: {e}")
+
+
+def archive_shots(pid: str, n: int):
+    d = DATA / pid
+    for sub in ("images", "clips"):
+        for f in (d / sub).glob(f"{n:03d}_[2-9].*"):
+            (d / "archive" / sub).mkdir(parents=True, exist_ok=True)
+            os.replace(f, d / "archive" / sub / f"{f.stem}_{int(time.time())}{f.suffix}")
+
+
 async def run_review(pid: str):
     try:
         script, extra = await _review(pid, load(pid)["script"])
@@ -519,55 +560,85 @@ async def run_review(pid: str):
         log(pid, f"Ошибка редактуры: {e}")
 
 
-def stale_images(p: dict) -> list[int]:
+def stale_keys(p: dict) -> list[str]:
     """Кадры, промпт которых поменялся после генерации (правка сценария, редактура, новый стиль)."""
     d = DATA / p["id"] / "images"
     rec = p.get("assets", {}).get("images", {})
     out = []
-    for sc in (p.get("script") or {}).get("scenes", []):
-        n = sc["n"]
-        if (d / f"{n:03d}.png").exists() and str(n) in rec and rec[str(n)] != smart.image_fp(p["script"], sc):
-            out.append(n)
+    for sh in shots.of_script(p.get("script")):
+        ak = shots.asset_key(sh["key"])
+        if (d / f"{sh['key']}.png").exists() and ak in rec and rec[ak] != smart.image_fp(p["script"], sh):
+            out.append(sh["key"])
     return out
 
 
-async def run_images(pid: str, only: int | None = None, force: bool = False):
+def stale_images(p: dict) -> list[int]:
+    return [int(k) for k in stale_keys(p) if "_" not in k]
+
+
+def missing_images(p: dict) -> list[str]:
+    """Планы, для которых нужно рисовать: нет ни кадра, ни клипа, либо кадр устарел."""
+    d = DATA / p["id"]
+    stale = set(stale_keys(p))
+    return [sh["key"] for sh in shots.of_script(p["script"]) if sh["key"] in stale or
+            (not (d / "images" / f"{sh['key']}.png").exists() and not list((d / "clips").glob(f"{sh['key']}.*")))]
+
+
+async def run_images(pid: str, only: str | None = None, force: bool = False):
     d = pdir(pid)
     imgdir = d / "images"
     imgdir.mkdir(exist_ok=True)
     p = load(pid)
     s = p["script"]
-    scenes = s["scenes"]
+    plan = shots.of_script(s)
     style = s.get("style_bible", "")
-    stale = set(stale_images(p))
+    stale = set(stale_keys(p))
+    failed = []
     try:
-        ref_path = imgdir / "001.png"
-        todo = [sc for sc in scenes if sc["n"] == only] if only else \
-            [sc for sc in scenes if force or not (imgdir / f"{sc['n']:03d}.png").exists() or sc["n"] in stale]
-        for k, sc in enumerate(todo, 1):
-            n = sc["n"]
-            out = imgdir / f"{n:03d}.png"
-            set_status(pid, "images", "running", f"Кадр {n} ({k}/{len(todo)})")
-            prompt = (f"{style}\n\nScene: {sc['image_prompt']}\n\n"
+        todo = [sh for sh in plan if sh["key"] == only] if only else \
+            [sh for sh in plan if force or not (imgdir / f"{sh['key']}.png").exists() or sh["key"] in stale]
+        for k, sh in enumerate(todo, 1):
+            key = sh["key"]
+            set_status(pid, "images", "running", f"Кадр {key} ({k}/{len(todo)})")
+            prompt = (f"{style}\n\nScene: {sh['image_prompt']}\n\n"
                       "Cinematic 16:9 film still, photorealistic, no text, no captions, no watermark.")
-            ref = ref_path.read_bytes() if (n != 1 and ref_path.exists()) else None
-            out.write_bytes(await make_image(prompt, ref))
-            fpv = smart.image_fp(s, sc)
-            mutate(pid, lambda p: p["assets"]["images"].__setitem__(str(n), fpv))
+            # образец: для плана сцены — её главный кадр (те же герои), для сцены — кадр 1 (стиль ролика)
+            ref_path = imgdir / (f"{sh['n']:03d}.png" if sh["s"] > 1 else "001.png")
+            ref = ref_path.read_bytes() if key != "001" and ref_path.exists() else None
+            try:
+                png = await make_image(prompt, ref)
+            except Exception as e:  # один отклонённый кадр не должен останавливать остальные
+                failed.append(f"{key}: {str(e)[:160]}")
+                log(pid, f"Кадр {key} не получился ({IMAGE_PROVIDER}): {e}")
+                if len(failed) >= 3 and len(failed) == k:
+                    raise RuntimeError(f"три кадра подряд не получились, остановился. {failed[-1]}")
+                continue
+            (imgdir / f"{key}.png").write_bytes(png)
+            fpv = smart.image_fp(s, sh)
+            mutate(pid, lambda p: p["assets"]["images"].__setitem__(shots.asset_key(key), fpv))
             add_cost(pid, "кадр", IMAGE_PROVIDER, IMAGE_MODEL if IMAGE_PROVIDER != "hermes" else "hermes",
-                     IMAGE_PRICE_USD, f"сцена {n}")
-            log(pid, f"Кадр {n} готов")
-        have = sum(1 for sc in scenes if (imgdir / f"{sc['n']:03d}.png").exists())
-        left = len(stale_images(load(pid)))
-        set_status(pid, "images", "done" if have >= len(scenes) and not left else "waiting",
-                   f"{have}/{len(scenes)} кадров" + (f", устарело {left}" if left else ""))
+                     IMAGE_PRICE_USD, f"план {key}")
+            log(pid, f"Кадр {key} готов")
+        have = sum(1 for sh in plan if (imgdir / f"{sh['key']}.png").exists())
+        left = len(stale_keys(load(pid)))
+        msg = f"{have}/{len(plan)} кадров" + (f", устарело {left}" if left else "")
+        if failed:
+            set_status(pid, "images", "error", f"{msg}. Не получились — {'; '.join(failed)}")
+        else:
+            set_status(pid, "images", "done" if have >= len(plan) and not left else "waiting", msg)
     except Exception as e:
         set_status(pid, "images", "error", str(e))
         log(pid, f"Ошибка кадров ({IMAGE_PROVIDER}): {e}")
 
 
 def clip_count(d: Path, scenes: list) -> int:
-    return sum(1 for sc in scenes if list((d / "clips").glob(f"{sc['n']:03d}.*")))
+    return sum(1 for sc in scenes for sh in shots.of_scene(sc) if list((d / "clips").glob(f"{sh['key']}.*")))
+
+
+def clips_status(pid: str):
+    scenes = (load(pid).get("script") or {}).get("scenes", [])
+    have, total = clip_count(pdir(pid), scenes), sum(len(shots.of_scene(sc)) for sc in scenes)
+    set_status(pid, "scenes", "done" if have >= total else "waiting", f"{have}/{total} клипов")
 
 
 async def run_veo(pid: str, nums: list[int]):
@@ -591,9 +662,7 @@ async def run_veo(pid: str, nums: list[int]):
             (d / "clips" / f"{n:03d}.mp4").write_bytes(mp4)
             add_cost(pid, "клип Veo", "veo", VEO_MODEL, 8 * VEO_PRICE_PER_SEC, f"сцена {n}")
             log(pid, f"Veo: клип сцены {n} готов")
-        total = len(scenes)
-        have = clip_count(d, list(scenes.values()))
-        set_status(pid, "scenes", "done" if have >= total else "waiting", f"{have}/{total} клипов")
+        clips_status(pid)
     except Exception as e:
         set_status(pid, "scenes", "error", str(e))
         log(pid, f"Ошибка Veo: {e}")
@@ -750,8 +819,8 @@ def voice_fresh(p: dict, lang: str) -> list[int]:
     return bad
 
 
-def run_ff(cmd: list, what: str):
-    r = subprocess.run(cmd, capture_output=True, text=True)
+def run_ff(cmd: list, what: str, cwd: Path | None = None):
+    r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=cwd)
     if r.returncode:
         raise RuntimeError(f"{what}: {r.stderr[-400:]}")
 
@@ -762,50 +831,82 @@ def music_file(d: Path, p: dict) -> Path | None:
     return f if f and f.exists() else None
 
 
+def scene_media(d: Path, sc: dict) -> list[Path]:
+    """Файлы планов сцены по порядку: клип, а если его нет — кадр. Пустые планы пропускаем."""
+    out = []
+    for sh in shots.of_scene(sc):
+        m = next(iter(sorted((d / "clips").glob(f"{sh['key']}.*"))), None)
+        if m is None and (d / "images" / f"{sh['key']}.png").exists():
+            m = d / "images" / f"{sh['key']}.png"
+        if m:
+            out.append(m)
+    return out
+
+
 def run_montage(pid: str, langs: list):
-    d = pdir(pid)
+    d = pdir(pid).resolve()
     p = load(pid)
-    scenes = p["script"]["scenes"]
+    s = p["script"]
+    scenes = s["scenes"]
     n = len(scenes)
-    vf = ("scale=1920:1080:force_original_aspect_ratio=decrease,"
-          "pad=1920:1080:(ow-iw)/2:(oh-ih)/2,fps=30,format=yuv420p")
+    lk = LookReq(**(p.get("look") or {}))
+    zoom = ken_burns if KEN_BURNS else (lambda i, frames: None)
     try:
         for lang in langs:
             bad = voice_fresh(p, lang)
             if bad:
                 raise RuntimeError(f"озвучка {lang} устарела для сцен {bad[:8]} — нажмите «Озвучить» ещё раз")
+            media = [scene_media(d, sc) for sc in scenes]
+            empty = [sc["n"] for sc, m in zip(scenes, media) if not m]
+            if empty:
+                raise RuntimeError(f"нет клипа/кадра для сцен {empty[:12]}")
             work = d / "work" / lang
             shutil.rmtree(work, ignore_errors=True)
             work.mkdir(parents=True)
-            segs, durs = [], []
-            for i in range(1, n + 1):
-                set_status(pid, "montage", "running", f"Монтаж {lang}: сцена {i}/{n}")
+            lines = p.get("narration", {}).get(lang) or [sc["narration"] for sc in scenes]
+            seo = (p.get("seo") or {}).get(lang) or {}
+            names = {c["chapter"]: c["title"] for c in seo.get("chapters", [])}
+            title = s.get("title_ru") if lang == "ru" and s.get("title_ru") else s.get("title", "")
+            segs, durs, planned, shot_no = [], [], 0, 1
+            for i, sc in enumerate(scenes, 1):
                 audio = d / "audio" / lang / f"{i:03d}.mp3"
                 if not audio.exists():
                     raise RuntimeError(f"нет озвучки {lang} для сцены {i}")
-                dur = ffprobe_dur(audio) + 0.35
-                media = next(iter(sorted((d / "clips").glob(f"{i:03d}.*"))), None)
-                if media is None and (d / "images" / f"{i:03d}.png").exists():
-                    media = d / "images" / f"{i:03d}.png"
-                if media is None:
-                    raise RuntimeError(f"нет клипа/кадра для сцены {i}")
-                is_img = media.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp")
+                slots = shots.cuts(lines[i - 1], ffprobe_dur(audio) + 0.35, len(media[i - 1]))
+                used = media[i - 1][:len(slots)]
+                planned += len(used)
+                set_status(pid, "montage", "running", f"Монтаж {lang}: сцена {i}/{n}, планов {len(used)}")
+                dur = sum(slots)
+                new = i == 1 or sc.get("chapter") != scenes[i - 2].get("chapter")
+                last = i == n or sc.get("chapter") != scenes[i].get("chapter")
+                ev = []
+                if lk.titles and i == 1 and title:
+                    ev.append((0.6, min(5.0, dur - 0.2), "Title", title))
+                elif lk.titles and new and sc.get("chapter"):
+                    ev.append((0.5, min(4.0, dur - 0.2), "Chapter", names.get(sc["chapter"], sc["chapter"])))
+                if lk.subs:
+                    ev += shots.srt_events(smart.make_srt([lines[i - 1]], [dur]))
+                name = ""
+                if ev:
+                    name = f"{i:03d}.ass"
+                    (work / name).write_text(shots.ass(ev), "utf-8")
                 seg = work / f"{i:03d}.mp4"
-                enc = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
-                       "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", str(seg)]
-                if is_img and KEN_BURNS:
-                    frames = math.ceil(dur * 30) + 2
-                    cmd = ["ffmpeg", "-y", "-v", "error", "-i", str(media), "-i", str(audio),
-                           "-filter_complex", f"[0:v]{ken_burns(i, frames)}[v]",
-                           "-map", "[v]", "-map", "1:a", "-t", f"{dur:.2f}", *enc]
-                else:
-                    src = (["-loop", "1", "-i", str(media)] if is_img
-                           else ["-stream_loop", "-1", "-i", str(media)])
-                    cmd = ["ffmpeg", "-y", "-v", "error", *src, "-i", str(audio),
-                           "-map", "0:v", "-map", "1:a", "-t", f"{dur:.2f}", "-vf", vf, *enc]
-                run_ff(cmd, f"сцена {i}")
+                cmd, _ = cut.scene_cmd(used, slots, audio, seg, zoom=zoom, first_no=shot_no, ass=name, look=lk.look,
+                                       ambience=lk.ambience, fade_in=new, fade_out=last)
+                run_ff(cmd, f"сцена {i}", cwd=work)
+                shot_no += len(used)
                 segs.append(seg)
                 durs.append(ffprobe_dur(seg))
+            tail = 0.0
+            if lk.titles:
+                text = [x for x in lk.credits.splitlines() if x.strip()] or \
+                    ["Steppe Chronicles", "", "Visuals and narration created with AI"]
+                (work / "end.ass").write_text(shots.ass([(0.4, 5.6, "End", text)]), "utf-8")
+                pic = next((m for m in reversed(media[-1]) if m.suffix.lower() in cut.IMG), None) or \
+                    next(iter(sorted((d / "images").glob("*.png"), reverse=True)), None)
+                run_ff(cut.end_cmd(pic, work / "end.mp4", "end.ass"), "финальные титры", cwd=work)
+                segs.append(work / "end.mp4")
+                tail = ffprobe_dur(work / "end.mp4")
             lst = work / "list.txt"
             lst.write_text("".join(f"file '{s.name}'\n" for s in segs))
             out = d / "output"
@@ -815,7 +916,7 @@ def run_montage(pid: str, langs: list):
                     "-c", "copy", str(joined)], "склейка")
             # звук: музыка под голосом с автоприглушением + громкость по стандарту YouTube
             final = out / f"video_{lang}.mp4"
-            total = sum(durs)
+            total = sum(durs) + tail
             mus = music_file(d, p)
             set_status(pid, "montage", "running", f"Монтаж {lang}: звук" + (" и музыка" if mus else ""))
             if mus:
@@ -831,8 +932,6 @@ def run_montage(pid: str, langs: list):
             run_ff(cmd + ["-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
                           "-t", f"{total:.2f}", "-movflags", "+faststart", str(final)], "звук")
             joined.unlink(missing_ok=True)
-            pp = load(pid)
-            lines = pp.get("narration", {}).get(lang) or [sc["narration"] for sc in scenes]
             (out / f"subs_{lang}.srt").write_text(smart.make_srt(lines, durs), "utf-8")
             chs = smart.chapters(scenes, durs)
 
@@ -840,7 +939,7 @@ def run_montage(pid: str, langs: list):
                 p.setdefault("timings", {})[lang] = durs
                 p.setdefault("chapters", {})[lang] = chs
             mutate(pid, f)
-            log(pid, f"Видео {lang} собрано ({ffprobe_dur(final):.0f} сек), субтитры и {len(chs)} глав готовы")
+            log(pid, f"Видео {lang} собрано ({ffprobe_dur(final):.0f} сек, планов {planned}), субтитры и {len(chs)} глав готовы")
         set_status(pid, "montage", "done", ", ".join(langs))
     except Exception as e:
         set_status(pid, "montage", "error", str(e))
@@ -882,6 +981,7 @@ class AutoReq(BaseModel):
     max_usd: float = Field(5.0, ge=0, le=200)
     thumbnail: bool = True
     seo: bool = True
+    shots: int = Field(1, ge=1, le=shots.MAX_SHOTS)  # планов на сцену; 1 — как в версии 4
 
 
 async def run_autopilot(pid: str, o: AutoReq):
@@ -917,11 +1017,14 @@ async def run_autopilot(pid: str, o: AutoReq):
             await run_script(pid, o.minutes)
             if failed("script"):
                 return step("остановлен на сценарии", "error")
+        if o.shots > 1 and any(not sc.get("shots") for sc in load(pid)["script"]["scenes"]):
+            step(f"раскадровка: по {o.shots} плана на сцену")
+            await run_storyboard(pid, o.shots)
+            if failed("script"):
+                return step("остановлен на раскадровке", "error")
         p = load(pid)
         d = DATA / pid
-        missing = [sc["n"] for sc in p["script"]["scenes"]
-                   if not (d / "images" / f"{sc['n']:03d}.png").exists() and not list((d / "clips").glob(f"{sc['n']:03d}.*"))]
-        missing += [n for n in stale_images(p) if n not in missing]
+        missing = missing_images(p)
         if missing:
             cost = len(missing) * IMAGE_PRICE_USD
             spent = sum(c["usd"] for c in load(pid).get("costs", []))
@@ -932,8 +1035,10 @@ async def run_autopilot(pid: str, o: AutoReq):
                 return step(f"ждёт вас: кадры ≈ ${cost:.2f}, а бюджет ${o.max_usd:.2f} (уже потрачено ${spent:.2f})", "waiting")
             step(f"рисую {len(missing)} кадров")
             await run_images(pid)
-            if failed("images"):
-                return step("остановлен на кадрах", "error")
+            p = load(pid)
+            bare = [sc["n"] for sc in p["script"]["scenes"] if not scene_media(d, sc)]
+            if bare or (failed("images") and len(missing_images(p)) == len(missing)):
+                return step(f"остановлен на кадрах: нет ни одного плана у сцен {bare[:12]}", "error")
         step("озвучка: " + ", ".join(o.langs))
         await run_voice(pid, o.langs)
         if failed("voice"):
@@ -1072,6 +1177,8 @@ def get_project(pid: str):
     p["has_thumb"] = (d / "output" / "thumbnail.png").exists()
     p["audio_langs"] = sorted(x.name for x in (d / "audio").iterdir()) if (d / "audio").exists() else []
     p["stale_images"] = stale_images(p) if p.get("script") else []
+    p["stale_shots"] = stale_keys(p) if p.get("script") else []
+    p["look"] = LookReq(**(p.get("look") or {})).model_dump()
     p["stale_voice"] = {l: voice_fresh(p, l) for l in p["audio_langs"] if l in VOICES} if p.get("script") else {}
     p["spent_usd"] = round(sum(c.get("usd", 0) for c in p.get("costs", [])), 2)
     p["running"] = sorted(k for (i, k) in ACTIVE if i == pid)
@@ -1170,10 +1277,107 @@ async def upload_clip(pid: str, n: int, file: UploadFile = File(...)):
         old.unlink()
     with open(d / "clips" / f"{n:03d}{ext}", "wb") as f:
         shutil.copyfileobj(file.file, f)
+    clips_status(pid)
+    return {"ok": True}
+
+
+def check_key(pid: str, key: str) -> dict:
+    sh = next((x for x in shots.of_script(load(pid).get("script")) if x["key"] == key), None)
+    if not shots.KEY_RE.fullmatch(key) or not sh:
+        raise HTTPException(404, "Такого плана нет")
+    return sh
+
+
+@app.post("/api/projects/{pid}/shots/{key}/image")
+def shot_image(pid: str, key: str, bg: BackgroundTasks):
+    check_key(pid, key)
+    launch(bg, pid, "images", run_images, key, True, msg=f"рисую кадр {key}")
+    return {"ok": True}
+
+
+@app.post("/api/projects/{pid}/media")
+async def upload_media(pid: str, files: list[UploadFile] = File(...)):
+    """Много файлов сразу: клипы и кадры раскладываются по планам по имени (scene-003-2.mp4)."""
+    d = pdir(pid)
+    s = load(pid).get("script")
+    known = {sh["key"]: sh for sh in shots.of_script(s)}
+    placed, skipped = [], []
+    for f in files:
+        name = Path(f.filename or "").name
+        ext = Path(name).suffix.lower()
+        key = shots.file_key(name)
+        if key not in known or ext not in (".mp4", ".mov", ".webm", *cut.IMG):
+            skipped.append(name)
+            continue
+        is_img = ext in cut.IMG
+        sub = d / ("images" if is_img else "clips")
+        sub.mkdir(exist_ok=True)
+        tmp = sub / f".{key}{ext}"
+        with open(tmp, "wb") as out:
+            await asyncio.to_thread(shutil.copyfileobj, f.file, out)
+        info = await asyncio.to_thread(cut.probe, tmp)
+        if not info["w"]:
+            tmp.unlink()
+            skipped.append(f"{name} (файл не читается)")
+            continue
+        if is_img:
+            if ext != ".png":
+                await asyncio.to_thread(run_ff, ["ffmpeg", "-y", "-v", "error", "-i", str(tmp),
+                                                 str(sub / f"{key}.png")], name)
+                tmp.unlink()
+            else:
+                os.replace(tmp, sub / f"{key}.png")
+            fpv = smart.image_fp(s, known[key])
+            mutate(pid, lambda p: p["assets"]["images"].__setitem__(shots.asset_key(key), fpv))
+        else:
+            for old in sub.glob(f"{key}.*"):
+                old.unlink()
+            os.replace(tmp, sub / f"{key}{ext}")
+        placed.append({"file": name, "key": key})
+    if placed:
+        clips_status(pid)
+        log(pid, "Загружено: " + ", ".join(x["key"] for x in placed))
+    return {"placed": placed, "skipped": skipped}
+
+
+class StoryReq(BaseModel):
+    per: int = Field(3, ge=2, le=shots.MAX_SHOTS)
+    force: bool = False
+
+
+@app.post("/api/projects/{pid}/storyboard")
+def storyboard(pid: str, req: StoryReq, bg: BackgroundTasks):
+    if not load(pid).get("script"):
+        raise HTTPException(400, "Нет сценария")
+    if not llm.providers_for("shots"):
+        raise HTTPException(400, "Нет ключа ни Claude, ни Gemini")
+    launch(bg, pid, "script", run_storyboard, req.per, req.force, msg="раскадровка в очереди")
+    return {"ok": True}
+
+
+@app.get("/api/projects/{pid}/flow-queue")
+def flow_queue(pid: str):
+    """Что ещё анимировать во Flow: сначала главные планы, потом дополнительные. Для Claude и для человека."""
     p = load(pid)
-    scenes = p.get("script", {}).get("scenes", [])
-    have = clip_count(d, scenes)
-    set_status(pid, "scenes", "done" if have >= len(scenes) else "waiting", f"{have}/{len(scenes)} клипов")
+    d = pdir(pid)
+    q = [{"key": sh["key"], "beat": sh["beat"], "prompt": shots.flow_prompt(sh),
+          "image": f"/files/{pid}/images/{sh['key']}.png", "save_as": f"scene-{sh['key'].replace('_', '-')}.mp4"}
+         for sh in sorted(shots.of_script(p.get("script")), key=lambda x: (x["s"] > 1, x["n"], x["s"]))
+         if (d / "images" / f"{sh['key']}.png").exists() and not list((d / "clips").glob(f"{sh['key']}.*"))]
+    return {"count": len(q), "queue": q}
+
+
+class LookReq(BaseModel):
+    titles: bool = True                               # название, главы, финальные титры
+    subs: bool = True                                 # субтитры прямо в кадре
+    look: bool = True                                 # цвет, виньетка, зерно
+    ambience: float = Field(0.2, ge=0, le=1)          # звук самих клипов под голосом
+    credits: str = Field("", max_length=400)          # строки финальных титров
+
+
+@app.put("/api/projects/{pid}/look")
+def set_look(pid: str, req: LookReq):
+    mutate(pid, lambda p: p.update(look=req.model_dump()))
     return {"ok": True}
 
 
@@ -1189,7 +1393,7 @@ def images(pid: str, bg: BackgroundTasks, force: bool = False):
 def image_one(pid: str, n: int, bg: BackgroundTasks):
     if not load(pid).get("script"):
         raise HTTPException(400, "Нет сценария")
-    launch(bg, pid, "images", run_images, n, True, msg=f"перегенерация кадра {n}")
+    launch(bg, pid, "images", run_images, shots.key(n), True, msg=f"перегенерация кадра {n}")
     return {"ok": True}
 
 
@@ -1372,8 +1576,9 @@ def flow_prompts(pid: str):
     s = p.get("script") or {}
     lines = [f"STYLE: {s.get('style_bible', '')}", ""]
     for sc in s.get("scenes", []):
-        lines += [f"=== СЦЕНА {sc['n']:03d} ===", f"IMAGE: {sc['image_prompt']}",
-                  f"MOTION: {sc['motion_prompt']}", ""]
+        for sh in shots.of_scene(sc):
+            lines += [f"=== ПЛАН {sh['key']} {sh['beat']} ===", f"IMAGE: {sh['image_prompt']}",
+                      f"MOTION: {shots.flow_prompt(sh)}", ""]
     path = pdir(pid) / "flow_prompts.txt"
     path.write_text("\n".join(lines), "utf-8")
     return FileResponse(path, filename=f"flow_prompts_{pid}.txt")

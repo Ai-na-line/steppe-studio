@@ -1,0 +1,98 @@
+"""Раскадровка, несколько планов в сцене, титры. Модели подменены, FFmpeg настоящий."""
+import json
+import subprocess
+
+from studio import shots, smart
+from tests.test_studio_v4 import fake_ask, png_bytes, studio  # noqa: F401
+
+
+def test_shot_helpers():
+    assert shots.key(3) == "003" and shots.key(3, 2) == "003_2"
+    for name, want in (("scene-003-2.mp4", "003_2"), ("003_2.png", "003_2"), ("scene_3.mp4", "003"),
+                       ("Scene-012 (1).mp4", "012"), ("Rider_7e85.mp4", None), ("scene-000.mp4", None),
+                       ("../scene-1.mp4", None)):
+        assert shots.file_key(name) == want, name
+    text = "First phrase ends here. Then a much longer second phrase goes on, and the third closes it."
+    for dur, count in ((12.0, 3), (5.0, 3), (1.5, 3), (30.0, 5)):
+        c = shots.cuts(text, dur, count)
+        assert abs(sum(c) - dur) < 1e-6 and 1 <= len(c) <= count
+        assert len(c) == 1 or min(c) >= shots.MIN_SLOT - 1e-6
+    a = shots.ass([(0, 2, "Title", "Степь {\\b1} мир"), (1, 3, "End", ["a", "b"])])
+    assert "Степь (/b1) мир" in a and r"a\Nb" in a
+    ev = shots.srt_events(smart.make_srt(["Hello there. Another line."], [4.0]))
+    assert ev and ev[0][2] == "Sub"
+
+
+def test_review_drops_old_shots():
+    s = {"scenes": [{"n": 1, "narration": "a", "shots": [{"image_prompt": "x"}]}], "hook": ""}
+    s, _ = smart.apply_review(s, {"revised_scenes": [{"n": 1, "narration": "b"}]})
+    assert "shots" not in s["scenes"][0]
+
+
+async def ask(task, prompt, schema, parts=None, on_switch=None):
+    if task != "shots":
+        return await fake_ask(task, prompt, schema, parts, on_switch)
+    src = json.loads(prompt.split("СЦЕНЫ:\n", 1)[1])
+    data = {"scenes": [{"n": x["n"], "sound": "wind", "shots": [
+        {"beat": f"деталь {k}", "image_prompt": f"img {x['n']} {k}", "motion_prompt": "push in.", "sound": "hooves"}
+        for k in (2, 3)]} for x in src]}
+    shots_schema = shots.STORYBOARD_SCHEMA
+    assert schema is shots_schema
+    return data, {"provider": "gemini", "model": "g", "usd": 0, "tokens": 1}
+
+
+def test_storyboard_to_video(studio, monkeypatch):  # noqa: F811
+    app, c, tmp = studio
+    monkeypatch.setattr(app.llm, "ask_json", ask)
+    pid = c.post("/api/projects", json={"name": "Планы", "query": "q"}).json()["id"]
+    c.post(f"/api/projects/{pid}/pick", json={"url": "https://www.youtube.com/watch?v=abc", "title": "x"})
+    c.post(f"/api/projects/{pid}/summary")
+    c.post(f"/api/projects/{pid}/script", json={"minutes": 2, "review": False})
+    get = lambda: c.get(f"/api/projects/{pid}").json()  # noqa: E731
+    assert c.post(f"/api/projects/{pid}/storyboard", json={"per": 3}).status_code == 200
+    p = get()
+    assert "18 планов" in p["status"]["script"]["msg"], p["status"]["script"]
+
+    # один отклонённый кадр не останавливает остальные
+    async def picky(prompt, ref=None):
+        if "img 2 3" in prompt:
+            raise RuntimeError("safety system")
+        return png_bytes()
+    monkeypatch.setattr(app, "make_image", picky)
+    c.post(f"/api/projects/{pid}/images")
+    p = get()
+    assert len(p["images"]) == 17 and p["status"]["images"]["state"] == "error"
+    assert "002_3" in p["status"]["images"]["msg"]
+
+    q = c.get(f"/api/projects/{pid}/flow-queue").json()
+    assert q["count"] == 17 and [x["key"] for x in q["queue"][:7]] == ["001", "002", "003", "004", "005", "006", "001_2"]
+    assert q["queue"][6]["save_as"] == "scene-001-2.mp4" and "Audio: hooves" in q["queue"][6]["prompt"]
+
+    clip = tmp / "c.mp4"
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc=s=640x360:d=2", "-f", "lavfi", "-i",
+                    "sine=frequency=200:duration=2", "-pix_fmt", "yuv420p", str(clip)], check=True)
+    r = c.post(f"/api/projects/{pid}/media", files=[
+        ("files", ("scene-001-2.mp4", clip.read_bytes(), "video/mp4")),
+        ("files", ("scene-002-3.png", png_bytes(), "image/png")),
+        ("files", ("scene-009.mp4", clip.read_bytes(), "video/mp4")),
+        ("files", ("scene-003.mp4", b"broken", "video/mp4"))]).json()
+    assert [x["key"] for x in r["placed"]] == ["001_2", "002_3"] and len(r["skipped"]) == 2
+    p = get()
+    assert p["clips"] == ["001_2.mp4"] and p["stale_shots"] == []
+
+    c.post(f"/api/projects/{pid}/voice", json={"langs": ["en"]})
+    assert c.put(f"/api/projects/{pid}/look", json={"credits": "Канал\nИсточники"}).status_code == 200
+    c.post(f"/api/projects/{pid}/montage", json={"langs": ["en"]})
+    p = get()
+    assert p["status"]["montage"]["state"] == "done", p["status"]["montage"]
+    assert "планов 12" in "\n".join(p["log"])  # 5,85 с на сцену: помещается два плана из трёх
+    vid = tmp / "projects" / pid / "output" / "video_en.mp4"
+    assert abs(app.ffprobe_dur(vid) - (sum(p["timings"]["en"]) + 6)) < 0.5
+    work = tmp / "projects" / pid / "work" / "en"
+    assert "Канал" in (work / "end.ass").read_text("utf-8") and "Title" in (work / "001.ass").read_text("utf-8")
+
+    # новая раскадровка не удаляет старые клипы, а убирает их в архив
+    c.post(f"/api/projects/{pid}/storyboard", json={"per": 2, "force": True})
+    p = get()
+    assert p["clips"] == [] and list((tmp / "projects" / pid / "archive" / "clips").glob("001_2_*.mp4"))
+    assert c.post(f"/api/projects/{pid}/shots/001_9/image").status_code == 404

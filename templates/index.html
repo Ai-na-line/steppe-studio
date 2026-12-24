@@ -57,7 +57,7 @@ ul{margin:4px 0 10px 18px;padding:0}
   <a href="/music/" style="display:block;padding:10px;color:#99f5d8">♫ Steppe Music · Студия</a>
   <a href="/shorts/" style="display:block;padding:10px;color:#ffb481">▶ Simulation Lab · Shorts · YouTube</a>
   <a href="/race/" style="display:block;padding:10px;color:#c1fa55">▶ 3D-гонки · Neon Rush</a>
-  <div class="sub">Конвейер роликов · v4.0 (GitHub)</div>
+  <div class="sub">Конвейер роликов · v5.0 (GitHub)</div>
   <a href="/city" style="display:block;margin-top:12px;padding:8px 10px;border:1px solid var(--gold);border-radius:6px;color:var(--gold);text-decoration:none;font-weight:600;text-align:center">AI City · штаб агентов</a>
   <div style="margin:18px 0 8px" class="lbl">Новый проект</div>
   <input id="npName" placeholder="Название (напр. Битва на Калке)">
@@ -74,6 +74,11 @@ let CFG={},P=null,view="search",timer=null;
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const pad3=n=>String(n).padStart(3,"0");
+const shotKey=(n,i)=>i?`${pad3(n)}_${i+1}`:pad3(n);
+const shotsOf=c=>[{beat:"главный план",image_prompt:c.image_prompt,motion_prompt:c.motion_prompt,sound:c.sound||""},...(c.shots||[])].map((h,i)=>({...h,key:shotKey(c.n,i)}));
+const allShots=()=>P.script?P.script.scenes.flatMap(shotsOf):[];
+const fileOf=(list,k)=>list.find(f=>f.startsWith(k+"."));
+const fileName=k=>"scene-"+k.replace("_","-");
 async function api(path,opt={}){const r=await fetch(path,{headers:opt.body&&!(opt.body instanceof FormData)?{"Content-Type":"application/json"}:{},...opt});
   const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(typeof j.detail=="string"?j.detail:JSON.stringify(j.detail||r.status));return j}
 
@@ -102,6 +107,7 @@ function render(){
    <b style="color:var(--gold)">Автопилот</b><span class="sub">от поиска до готового видео, готовые этапы пропускает</span>
    <span class="sub">мин:</span><input id="apMin" type="number" value="${(P.script&&P.script.minutes)||8}" min="2" max="30" style="width:64px">
    ${langChips("apl")}
+   <span class="sub">планов на сцену</span><input id="apShots" type="number" value="3" min="1" max="5" style="width:60px">
    <label class="sub"><input type="checkbox" id="apPaid" style="width:auto" ${CFG.image_usd?"":"checked"}> можно тратить на кадры</label>
    <span class="sub">бюджет $</span><input id="apMax" type="number" value="5" min="0" step="0.5" style="width:70px">
    <button onclick="runAuto()" ${busy()?"disabled":""}>Запустить</button></div>
@@ -114,7 +120,7 @@ function render(){
 async function runAuto(){const langs=langsOf("apl");if(!langs.length)return alert("Выберите язык");
   const paid=$("#apPaid").checked,max=+$("#apMax").value;
   if(paid&&CFG.image_usd&&!confirm(`Автопилот может потратить до $${max} на кадры (≈ $${CFG.image_usd} за кадр) и текстовые модели. Запустить?`))return;
-  await act("autopilot",{minutes:+$("#apMin").value,langs,paid,max_usd:max})}
+  await act("autopilot",{minutes:+$("#apMin").value,langs,paid,max_usd:max,shots:+$("#apShots").value})}
 const panel=h=>$("#panel").innerHTML=`<div class="card">${h}</div>`;
 const fmt=n=>n>=1e6?(n/1e6).toFixed(1)+" млн":n>=1e3?Math.round(n/1e3)+" тыс":n;
 const dur=d=>{const m=d.match(/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/)||[];return`${m[1]?m[1]+":":""}${(m[2]||0).toString().padStart(m[1]?2:1,"0")}:${(m[3]||0).toString().padStart(2,"0")}`};
@@ -150,6 +156,7 @@ function vScript(){const s=P.script,rv=P.review;let ch="";panel(`
    <label class="sub"><input type="checkbox" id="rvOn" style="width:auto" ${CFG.script_review?"checked":""}> с редактурой</label>
    <button onclick="act('script',{minutes:+$('#mins').value,review:$('#rvOn').checked})" ${P.summary?"":"disabled"}>${s?"Написать заново":"Написать сценарий"}</button>
    ${s?`<button class="ghost" onclick="act('review')">Отредактировать ещё раз</button><button class="ghost" onclick="editJSON()">Редактировать JSON</button>`:""}
+   ${s?`<button onclick="story()">${s.scenes.some(c=>(c.shots||[]).length)?"Раскадровка заново":"Раскадровка: 3 плана на сцену"}</button>`:""}
    ${P.script_draft?`<button class="ghost" onclick="act('script/revert')" title="Поменять местами текущую версию и предыдущую">⇄ Предыдущая версия</button>`:""}</div>
   ${rv?`<div class="card" style="margin-top:14px;background:#17130f"><div class="row"><div class="score">${rv.score}/10</div><div class="sub">хук ${rv.hook_score}/10 · переписано сцен: ${rv.changed} · ${esc(rv.model)}${rv.stale?" · <span class='err'>сценарий менялся после редактуры</span>":""}</div></div>
    <p>${esc(rv.verdict)}</p>
@@ -159,52 +166,59 @@ function vScript(){const s=P.script,rv=P.review;let ch="";panel(`
    <p class="sub"><b>Стиль:</b> ${esc(s.style_bible)}</p>
    ${(s.warnings||[]).length?`<div class="warn">${s.warnings.map(esc).join("<br>")}</div>`:""}
    <div class="lbl">Проверить перед публикацией</div><ul>${(s.fact_check||[]).map(x=>`<li>${esc(x)}</li>`).join("")}</ul>
-   ${(s.scenes||[]).map(c=>{const h=c.chapter&&c.chapter!=ch?`<div class="chap">${esc(ch=c.chapter)}</div>`:"";return h+`<p><b style="color:var(--gold)">${c.n}.</b> ${esc(c.narration)}</p>`}).join("")}`:""}
+   ${(s.scenes||[]).map(c=>{const h=c.chapter&&c.chapter!=ch?`<div class="chap">${esc(ch=c.chapter)}</div>`:"";return h+`<p><b style="color:var(--gold)">${c.n}.</b> ${esc(c.narration)}</p>${(c.shots||[]).length?`<ul class="sub">${shotsOf(c).slice(1).map((h,i)=>`<li>план ${i+2}: ${esc(h.beat)}</li>`).join("")}</ul>`:""}`}).join("")}`:""}
   <div id="ed"></div>`)}
+async function story(){const have=P.script.scenes.some(c=>(c.shots||[]).length);
+  if(have&&!confirm("Придумать планы заново для всех сцен? Готовые кадры и клипы дополнительных планов уйдут в архив проекта."))return;
+  await act("storyboard",{per:3,force:have})}
 function editJSON(){const s={...P.script};delete s.warnings;delete s.est_seconds;$("#ed").innerHTML=`<textarea id="sj" rows="22">${esc(JSON.stringify(s,null,2))}</textarea><button style="margin-top:8px" onclick="saveJSON()">Сохранить</button>`}
 async function saveJSON(){let s;try{s=JSON.parse($("#sj").value)}catch(e){return alert("Ошибка JSON: "+e.message)}
   try{const r=await api(`/api/projects/${P.id}/script`,{method:"PUT",body:JSON.stringify({script:s})});if(r.warnings&&r.warnings.length)alert(r.warnings.join("\n"))}catch(e){return alert(e.message)}await refresh()}
 
 function vImages(){const s=P.script;if(!s)return panel("<h2>4. Кадры</h2><p class='sub'>Сначала сценарий.</p>");
-  const img=n=>P.images.find(f=>f.startsWith(pad3(n))),st=P.stale_images||[];
-  const miss=s.scenes.filter(c=>!img(c.n)).length+st.length;
+  const st=P.stale_shots||[],plan=allShots();
+  const miss=plan.filter(h=>!fileOf(P.images,h.key)).length+st.length;
   panel(`<h2>4. Кадры — ${esc(CFG.image_model)}</h2>
-  <p class="sub">Один кадр 16:9 на сцену. Кадр 1 задаёт стиль: остальные рисуются с ним как с референсом. Если сцену переписали (вручную или редактурой), её кадр помечается «устарел» и перерисуется следующей кнопкой.${CFG.image_usd?` ≈ $${CFG.image_usd} за кадр.`:""}</p>
+  <p class="sub">Один кадр 16:9 на каждый план. План 1 сцены служит образцом для остальных её планов. Кадр 1 задаёт стиль: остальные рисуются с ним как с референсом. Если сцену переписали (вручную или редактурой), её кадр помечается «устарел» и перерисуется следующей кнопкой.${CFG.image_usd?` ≈ $${CFG.image_usd} за кадр.`:""}</p>
   <div class="row"><button onclick="act('images')" ${miss?"":"disabled"}>${P.images.length?`Догенерировать (${miss})`:"Сгенерировать все кадры"}</button>
    ${P.images.length?`<button class="ghost" onclick="if(confirm('Перерисовать ВСЕ кадры заново?'))act('images?force=true')">Перерисовать все</button>`:""}
-   <span class="sub">Готово ${P.images.length} из ${s.scenes.length}${st.length?`, устарело ${st.length}`:""}</span></div>
+   <span class="sub">Готово ${plan.filter(h=>fileOf(P.images,h.key)).length} из ${plan.length}${st.length?`, устарело ${st.length}`:""}</span></div>
   <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px;margin-top:16px">
-  ${s.scenes.map(c=>{const f=img(c.n),u=f?`/files/${P.id}/images/${f}?t=${P.updated}`:"";return`<div style="background:#0f0d0a;border-radius:8px;padding:8px">
-   <div class="row" style="justify-content:space-between"><b style="color:var(--gold)">${c.n}${st.includes(c.n)?' <span class="badge r">устарел</span>':""}</b>
-   <span>${f?`<a href="${u}" download="scene_${c.n}.png" class="sub">скачать</a> · `:""}<a href="#" class="sub" onclick="event.preventDefault();act('images/${c.n}')">${f?"перерисовать":"нарисовать"}</a></span></div>
-   ${f?`<a href="${u}" target="_blank"><img src="${u}" style="width:100%;border-radius:6px;margin-top:6px"></a>`:`<div class="drop" style="margin-top:6px;aspect-ratio:16/9;display:flex;align-items:center;justify-content:center">нет кадра</div>`}
-   <div class="sub" style="font-size:12px;margin-top:4px">${esc(c.narration).slice(0,140)}</div></div>`}).join("")}</div>`)}
+  ${s.scenes.map(c=>shotsOf(c).map((h,i)=>{const f=fileOf(P.images,h.key),u=f?`/files/${P.id}/images/${f}?t=${P.updated}`:"",lab=i?`${c.n}.${i+1}`:c.n;return`<div style="background:#0f0d0a;border-radius:8px;padding:8px${i?"":";border-top:2px solid var(--gold)"}">
+   <div class="row" style="justify-content:space-between"><b style="color:var(--gold)">${lab}${st.includes(h.key)?' <span class="badge r">устарел</span>':""}</b>
+   <span>${f?`<a href="${u}" download="${fileName(h.key)}.png" class="sub">скачать</a> · `:""}<a href="#" class="sub" onclick="event.preventDefault();act('shots/${h.key}/image')">${f?"перерисовать":"нарисовать"}</a></span></div>
+   ${f?`<a href="${u}" target="_blank"><img src="${u}" alt="Кадр ${lab}" loading="lazy" style="width:100%;border-radius:6px;margin-top:6px"></a>`:`<div class="drop" style="margin-top:6px;aspect-ratio:16/9;display:flex;align-items:center;justify-content:center">нет кадра</div>`}
+   <div class="sub" style="font-size:12px;margin-top:4px">${esc(i?h.beat:c.narration.slice(0,140))}</div></div>`}).join("")).join("")}</div>`)}
 
 function vScenes(){const s=P.script;if(!s)return panel("<h2>5. Анимация</h2><p class='sub'>Сначала сценарий.</p>");
-  const has=n=>P.clips.find(c=>c.startsWith(pad3(n)));
-  const img=n=>P.images.find(f=>f.startsWith(pad3(n)));
+  const plan=allShots(),have=plan.filter(h=>fileOf(P.clips,h.key)).length;
   panel(`<h2>5. Анимация — Flow или Veo</h2>
-  <p class="sub"><b>Flow</b> (по подписке): скачайте кадр сцены → загрузите во Flow как стартовый кадр → вставьте MOTION → скачайте клип и перетащите в ячейку.<br>
-  <b>Veo</b> (через API, платно ≈ $${CFG.veo_clip_usd} за 8-сек клип): кнопка у сцены или для всех сразу. Сцены без клипа в монтаже пойдут кадром${CFG.ken_burns?" с плавным наездом камеры":""}.</p>
+  <p class="sub"><b>Flow</b> (по подписке): кадр плана → стартовый кадр во Flow → промпт → готовый клип. Назовите файлы <b>scene-003-2.mp4</b> (сцена 3, план 2) и бросьте все сразу в поле ниже: они разложатся сами.<br>
+  <b>Veo</b> (через API, платно ≈ $${CFG.veo_clip_usd} за клип) — только для главных планов. Планы без клипа пойдут в видео кадром${CFG.ken_burns?" с движением камеры":""}, поэтому анимировать всё не обязательно.</p>
   <div class="row"><a href="/api/projects/${P.id}/flow-prompts.txt"><button class="ghost">Скачать все промпты .txt</button></a>
-   <button onclick="veoAll()">Veo для всех без клипа</button>
-   <span class="sub">Клипов ${P.clips.length} из ${s.scenes.length}</span></div>
-  <div class="prompt" style="margin-top:12px"><span class="lbl">Стиль (вставляйте в начало промпта)</span><br>${esc(s.style_bible)}<button data-t="${esc(s.style_bible)}" onclick="cp(this)">копировать</button></div>
-  ${s.scenes.map(c=>{const f=has(c.n),url=f?`/files/${P.id}/clips/${f}?t=${Date.now()}`:"";return`<div class="scene"><div class="n">${c.n}</div><div>
-   <p>${esc(c.narration)}</p>
-   ${img(c.n)?`<div class="row" style="margin-bottom:6px"><img src="/files/${P.id}/images/${img(c.n)}?t=${P.updated}" style="width:120px;border-radius:4px"><a class="sub" href="/files/${P.id}/images/${img(c.n)}" download="scene_${c.n}.png">кадр для Flow</a><button class="ghost" style="padding:3px 10px" onclick="veoOne(${c.n})">Veo</button></div>`:`<div class="sub" style="margin-bottom:6px">кадра нет — этап 4</div>`}
-   <div class="prompt"><span class="lbl">image</span><br>${esc(c.image_prompt)}<button data-t="${esc(c.image_prompt)}" onclick="cp(this)">копировать</button></div>
-   <div class="prompt"><span class="lbl">motion</span><br>${esc(c.motion_prompt)}<button data-t="${esc(c.motion_prompt)}" onclick="cp(this)">копировать</button></div></div>
-   <label class="drop ${f?'has':''}" ondragover="event.preventDefault()" ondrop="dropF(event,${c.n})">
-    ${f?(/\.(png|jpe?g|webp)$/i.test(f)?`<img src="${url}">`:`<video src="${url}" muted></video>`)+"<br>заменить":"перетащите клип<br>или нажмите"}
-    <input type="file" hidden accept="video/*,image/*" onchange="upF(this.files[0],${c.n})"></label></div>`}).join("")}`)}
+   <button class="ghost" onclick="veoAll()">Veo для всех без клипа</button>
+   <span class="sub">Клипов ${have} из ${plan.length}</span></div>
+  <label class="drop" style="display:block;margin-top:12px;padding:18px" ondragover="event.preventDefault()" ondrop="event.preventDefault();upMany(event.dataTransfer.files)">Перетащите сюда сразу все клипы и кадры или нажмите
+   <input type="file" hidden multiple accept="video/*,image/*" onchange="upMany(this.files)"></label>
+  ${s.scenes.map(c=>`<p style="margin:18px 0 6px"><b style="color:var(--gold)">${c.n}.</b> ${esc(c.narration)}</p>
+   <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px">${shotsOf(c).map((h,i)=>{const f=fileOf(P.clips,h.key),im=fileOf(P.images,h.key),url=f?`/files/${P.id}/clips/${f}?t=${P.updated}`:"";return`<div style="background:#0f0d0a;border-radius:8px;padding:8px">
+    <div class="row" style="justify-content:space-between"><b class="sub">план ${i+1}${i&&h.beat?" · "+esc(h.beat):""}</b>${im?`<a class="sub" href="/files/${P.id}/images/${im}" download="${fileName(h.key)}.png">кадр</a>`:""}</div>
+    <label class="drop ${f?'has':''}" style="display:block;margin:6px 0" ondragover="event.preventDefault()" ondrop="dropF(event,'${h.key}')">
+     ${f?(isImg(f)?`<img src="${url}" alt="">`:`<video src="${url}" muted preload="metadata"></video>`)+"<br>заменить":im?`<img src="/files/${P.id}/images/${im}?t=${P.updated}" alt="" loading="lazy" style="opacity:.45"><br>клипа нет`:"нет ни кадра, ни клипа"}
+     <input type="file" hidden accept="video/*,image/*" onchange="upF(this.files[0],'${h.key}')"></label>
+    <div class="row"><button class="ghost" style="padding:3px 10px" data-t="${esc(flowPrompt(h))}" onclick="cp(this)">промпт для Flow</button>${i||!im?"":`<button class="ghost" style="padding:3px 10px" onclick="veoOne(${c.n})">Veo</button>`}</div></div>`}).join("")}</div>`).join("")}`)}
+const isImg=f=>[".png",".jpg",".jpeg",".webp"].some(x=>f.toLowerCase().endsWith(x));
+const noDot=t=>{t=t.trim();return t.endsWith(".")?t.slice(0,-1):t};
+const flowPrompt=h=>`${noDot(h.motion_prompt)}. Single continuous shot, realistic cinematic footage, no text on screen. Audio: ${noDot(h.sound||"natural ambient sound")}. No music, no speech.`;
+async function upMany(files){if(!files.length)return;const fd=new FormData();for(const f of files)fd.append("files",f);
+  try{const x=await api(`/api/projects/${P.id}/media`,{method:"POST",body:fd});alert(`Разложено: ${x.placed.length}`+(x.skipped.length?`. Не понял имя: ${x.skipped.join(", ")}`:""))}catch(e){alert(e.message)}await refresh()}
 async function veoOne(n){if(!confirm(`Анимировать сцену ${n} через Veo? ≈ $${CFG.veo_clip_usd}`))return;await act("veo",{scenes:[n]})}
-async function veoAll(){const d=P.script.scenes.filter(c=>!P.clips.find(f=>f.startsWith(pad3(c.n)))).length;
+async function veoAll(){const d=P.script.scenes.filter(c=>!fileOf(P.clips,pad3(c.n))).length;
   if(!d)return alert("Все сцены уже с клипами");if(!confirm(`Veo для ${d} сцен ≈ $${(d*CFG.veo_clip_usd).toFixed(2)}. Запустить?`))return;await act("veo",{scenes:[]})}
-function cp(b){const t=b.dataset.t;navigator.clipboard.writeText(t);b.textContent="✓";setTimeout(()=>b.textContent="копировать",1200)}
+function cp(b){const t=b.dataset.t,old=b.textContent;navigator.clipboard.writeText(t);b.textContent="✓";setTimeout(()=>b.textContent=old,1200)}
 function dropF(e,n){e.preventDefault();upF(e.dataTransfer.files[0],n)}
-async function upF(file,n){if(!file)return;const fd=new FormData();fd.append("file",file);
-  try{await api(`/api/projects/${P.id}/clips/${n}`,{method:"POST",body:fd})}catch(e){alert(e.message)}await refresh()}
+async function upF(file,k){if(!file)return;const fd=new FormData();fd.append("files",file,fileName(k)+"."+file.name.split(".").pop());
+  try{const x=await api(`/api/projects/${P.id}/media`,{method:"POST",body:fd});if(x.skipped.length)alert("Не удалось: "+x.skipped.join(", "))}catch(e){alert(e.message)}await refresh()}
 
 const langChips=(id)=>`<div class="chips" id="${id}" style="display:inline-block">${Object.entries(CFG.voices).map(([k,v])=>`<label><input type="checkbox" value="${k}" ${k=="en"?"checked":""}> ${v}</label>`).join("")}</div>`;
 const langsOf=id=>[...document.querySelectorAll(`#${id} input:checked`)].map(i=>i.value);
@@ -213,7 +227,15 @@ function vVoice(){const sv=P.stale_voice||{};panel(`<h2>6. Озвучка</h2><p
   <span class="sub">Готово: ${P.audio_langs.map(l=>l+((sv[l]||[]).length?` (устарело ${sv[l].length})`:"")).join(", ")||"—"}</span></div>
   ${P.audio_langs.map(l=>`<div style="margin-top:10px"><span class="lbl">${l} · сцена 1</span><br><audio controls src="/files/${P.id}/audio/${l}/001.mp3?t=${P.updated}"></audio></div>`).join("")}`)}
 
-function vMontage(){const m=P.music,seo=P.seo||{};panel(`<h2>7. Монтаж</h2><p class="sub">Каждая сцена: клип (или кадр${CFG.ken_burns?" с плавным движением камеры":""}) подгоняется под длину реплики → склейка в 1080p → музыка с автоприглушением под голос → громкость по стандарту YouTube (−14 LUFS) → субтитры .srt и главы.</p>
+async function lookSet(){P.look={titles:$("#lkT").checked,subs:$("#lkS").checked,look:$("#lkL").checked,ambience:+$("#lkA").value,credits:$("#lkC").value};
+  try{await api(`/api/projects/${P.id}/look`,{method:"PUT",body:JSON.stringify(P.look)})}catch(e){alert(e.message)}}
+function vMontage(){const m=P.music,seo=P.seo||{},lk=P.look;panel(`<h2>7. Монтаж</h2><p class="sub">Планы каждой сцены (клип или кадр${CFG.ken_burns?" с движением камеры":""}) делят между собой реплику и переходят друг в друга наплывом → титры и звук клипов → склейка в 1080p → музыка с автоприглушением под голос → громкость по стандарту YouTube (−14 LUFS) → субтитры .srt и главы.</p>
+  <div class="chips" style="margin:10px 0">
+   <label><input type="checkbox" id="lkT" ${lk.titles?"checked":""} onchange="lookSet()"> название, главы и финальные титры</label>
+   <label><input type="checkbox" id="lkS" ${lk.subs?"checked":""} onchange="lookSet()"> субтитры в кадре</label>
+   <label><input type="checkbox" id="lkL" ${lk.look?"checked":""} onchange="lookSet()"> киноцвет и зерно</label>
+   <label>звук клипов под голосом <input type="range" id="lkA" min="0" max="0.6" step="0.05" value="${lk.ambience}" style="width:120px" onchange="lookSet()"></label></div>
+  <label class="sub">Финальные титры, каждая строка отдельно (пусто — стандартные)<textarea id="lkC" rows="3" onchange="lookSet()">${esc(lk.credits)}</textarea></label>
   ${langChips("ml")}<div class="row" style="margin-top:10px"><button onclick="act('montage',{langs:langsOf('ml')})">Собрать видео</button></div>
   ${P.outputs.map(o=>{const l=o.replace(/^video_|\.mp4$/g,"");return`<div style="margin-top:16px"><div class="lbl">${o}</div>
    <video controls style="width:100%;max-width:720px;border-radius:8px" src="/files/${P.id}/output/${o}?t=${P.updated}"></video>
