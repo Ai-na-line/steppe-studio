@@ -38,6 +38,7 @@ YT_KEY = os.getenv("YOUTUBE_API_KEY", "")
 IMAGE_PROVIDER = os.getenv("IMAGE_PROVIDER", "nano_banana").strip().lower()
 HERMES_URL = os.getenv("HERMES_URL", "http://192.168.10.241:8642").rstrip("/")
 HERMES_API_KEY = os.getenv("HERMES_API_KEY", "")
+HERMES_IMAGES_DIR = Path(os.environ["HERMES_IMAGES_DIR"]) if os.getenv("HERMES_IMAGES_DIR") else None
 HERMES_MODEL = os.getenv("HERMES_MODEL", "hermes-agent")
 # Адрес Steppe Studio, по которому Hermes отправит готовую картинку
 STUDIO_URL = os.getenv("STUDIO_URL", "http://192.168.10.241:8081").rstrip("/")
@@ -327,10 +328,60 @@ curl -s -F "file=@IMAGE_PATH" {upload_url}
 Reply with one line: UPLOADED if the command printed {{"ok":true}}, otherwise ERROR and the reason."""
 
 
+HERMES_FILE_PROMPT = """Generate ONE image with your image generation tool.
+Image description: {prompt}
+Requirements: wide landscape format (16:9 or the widest available, e.g. 1536x1024), no text, no captions, no watermark.
+
+Do not run any terminal commands and do not upload the file anywhere: it is picked up from your image folder.
+Reply with one line: FILE: and the name of the generated file (name only, no folder), otherwise ERROR and the reason."""
+
+
+def to_png(data: bytes) -> bytes:
+    if len(data) < 1000 or not (data[:8] == b"\x89PNG\r\n\x1a\n" or data[:3] == b"\xff\xd8\xff" or data[8:12] == b"WEBP"):
+        raise ValueError("not an image")
+    if data[:8] != b"\x89PNG\r\n\x1a\n":  # JPEG и WebP приводим к PNG
+        r = subprocess.run(["ffmpeg", "-v", "error", "-i", "pipe:0", "-f", "image2", "-vcodec", "png", "pipe:1"],
+                           input=data, capture_output=True)
+        if r.returncode == 0 and r.stdout:
+            data = r.stdout
+    return data
+
+
+def pick_hermes_file(reply: str, before: set[str]) -> bytes:
+    """Готовая картинка из папки Hermes (только чтение): по имени из ответа, и только если файл новый."""
+    new = {f.name: f for f in HERMES_IMAGES_DIR.iterdir()
+           if f.name not in before and f.is_file() and not f.is_symlink()
+           and f.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp")}
+    named = [n for n in re.findall(r"[\w.\-]+\.(?:png|jpe?g|webp)", reply, re.I) if n in new]
+    if not named and "ERROR" not in reply and len(new) == 1:
+        named = list(new)
+    if not named:
+        raise RuntimeError(f"Hermes не прислал картинку. Ответ: {reply[:300]}")
+    try:
+        return to_png(new[named[-1]].read_bytes())
+    except ValueError:
+        raise RuntimeError(f"Hermes: файл {named[-1]} не похож на картинку")
+
+
+async def hermes_from_folder(prompt: str, timeout: int) -> bytes:
+    before = {f.name for f in HERMES_IMAGES_DIR.iterdir()}
+    body = {"model": HERMES_MODEL, "stream": False,
+            "messages": [{"role": "user", "content": HERMES_FILE_PROMPT.format(prompt=prompt)}]}
+    async with httpx.AsyncClient(timeout=timeout) as c:
+        r = await c.post(f"{HERMES_URL}/v1/chat/completions", json=body,
+                         headers={"Authorization": f"Bearer {HERMES_API_KEY}"})
+    if r.status_code != 200:
+        raise RuntimeError(f"Hermes {r.status_code}: {r.text[:300]}")
+    txt = str(r.json().get("choices", [{}])[0].get("message", {}).get("content", ""))
+    return await asyncio.to_thread(pick_hermes_file, txt, before)
+
+
 async def hermes_image(prompt: str, timeout: int = 900) -> bytes:
     """Картинка через Hermes (подписка ChatGPT/Codex). Hermes сам заливает файл в /api/inbox/<token>."""
     if not HERMES_API_KEY:
         raise RuntimeError("Не задан HERMES_API_KEY (ключ API_SERVER_KEY от Hermes)")
+    if HERMES_IMAGES_DIR and HERMES_IMAGES_DIR.is_dir():
+        return await hermes_from_folder(prompt, timeout)
     token = uuid.uuid4().hex
     fut = asyncio.get_running_loop().create_future()
     INBOX[token] = fut
@@ -1116,13 +1167,10 @@ async def inbox(token: str, file: UploadFile = File(...)):
     if not fut or fut.done():
         raise HTTPException(404, "unknown token")
     data = await file.read()
-    if len(data) < 1000 or not (data[:8] == b"\x89PNG\r\n\x1a\n" or data[:3] == b"\xff\xd8\xff" or data[8:12] == b"WEBP"):
+    try:
+        data = to_png(data)
+    except ValueError:
         raise HTTPException(400, "not an image")
-    if data[:3] == b"\xff\xd8\xff" or data[8:12] == b"WEBP":  # приводим к PNG
-        r = subprocess.run(["ffmpeg", "-v", "error", "-i", "pipe:0", "-f", "image2", "-vcodec", "png", "pipe:1"],
-                           input=data, capture_output=True)
-        if r.returncode == 0 and r.stdout:
-            data = r.stdout
     fut.set_result(data)
     return {"ok": True}
 

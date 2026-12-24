@@ -29,6 +29,7 @@ services:
       - IMAGE_PROVIDER=${IMAGE_PROVIDER:-nano_banana}
       - HERMES_URL=${HERMES_URL:-http://192.168.10.241:8642}
       - HERMES_API_KEY=${HERMES_API_KEY:-}
+      - HERMES_IMAGES_DIR=/hermes-images
       - HERMES_MODEL=${HERMES_MODEL:-hermes-agent}
       - STUDIO_URL=${STUDIO_URL:-http://192.168.10.241:8081}
       - IMAGE_MODEL=${IMAGE_MODEL:-gemini-3.1-flash-image}
@@ -40,7 +41,16 @@ services:
       - ADMIN_PASS=${ADMIN_PASS:-}
     volumes:
       - steppe_data:/data
+      # Готовые картинки Hermes: только эта папка и только чтение. Нет Hermes — удалите блок и том hermes_data внизу.
+      - type: volume
+        source: hermes_data
+        target: /hermes-images
+        read_only: true
+        volume:
+          nocopy: true
+          subpath: cache/images
 
 volumes:
   steppe_data:
-
+  hermes_data:
+    external: true

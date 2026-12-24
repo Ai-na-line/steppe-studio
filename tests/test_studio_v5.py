@@ -1,6 +1,9 @@
 """Раскадровка, несколько планов в сцене, титры. Модели подменены, FFmpeg настоящий."""
+import asyncio
 import json
 import subprocess
+
+import pytest
 
 from studio import shots, smart
 from tests.test_studio_v4 import fake_ask, png_bytes, studio  # noqa: F401
@@ -96,3 +99,39 @@ def test_storyboard_to_video(studio, monkeypatch):  # noqa: F811
     p = get()
     assert p["clips"] == [] and list((tmp / "projects" / pid / "archive" / "clips").glob("001_2_*.mp4"))
     assert c.post(f"/api/projects/{pid}/shots/001_9/image").status_code == 404
+
+
+def test_hermes_folder(studio, monkeypatch, tmp_path):  # noqa: F811
+    app, c, tmp = studio
+    box = tmp_path / "hermes"
+    box.mkdir()
+    (box / "old.png").write_bytes(png_bytes())
+    (tmp_path / "secret.png").write_bytes(png_bytes())
+    monkeypatch.setattr(app, "HERMES_IMAGES_DIR", box)
+    monkeypatch.setattr(app, "HERMES_API_KEY", "test")
+    turn = {}
+
+    class Client:
+        def __init__(self, **k): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *a): return False
+
+        async def post(self, url, json, headers):
+            assert "curl" not in json["messages"][0]["content"]
+            for name, data in turn["files"].items():
+                (box / name).write_bytes(data)
+            body = {"choices": [{"message": {"content": turn["reply"]}}]}
+            return type("R", (), {"status_code": 200, "text": "", "json": lambda self: body})()
+    monkeypatch.setattr(app.httpx, "AsyncClient", Client)
+
+    def run(reply, **files):
+        turn.update(reply=reply, files={k.replace("__", "."): v for k, v in files.items()})
+        return asyncio.run(app.hermes_image("x"))
+    assert run("FILE: a.png", a__png=png_bytes()) == png_bytes()
+    assert run("MEDIA:/opt/data/cache/images/b.png", b__png=png_bytes()) == png_bytes()
+    assert run("done", c__png=png_bytes()) == png_bytes()
+    for reply, files in (("FILE: old.png", {}), ("FILE: ../secret.png", {}), ("ERROR rejected by safety system", {}),
+                         ("FILE: bad.png", {"bad__png": b"x" * 5000}),
+                         ("done", {"d__png": png_bytes(), "e__png": png_bytes()})):
+        with pytest.raises(RuntimeError):
+            run(reply, **files)
