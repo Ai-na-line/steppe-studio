@@ -17,6 +17,7 @@ ANGLES = {       # угол рассказа для жанров вне исто
     "science": "документальный канал о науке и космосе: сложное простыми словами, только подтверждённые факты.",
     "nature": "документальный канал о природе и животных: живые истории, точная биология.",
 }
+VERSION, MIN_SEC = 2, 240           # версия отбора: сменилась — старая лента не показывается
 TTL, DAYS = 12 * 3600, 120          # раз в сколько обновлять; за сколько последних дней искать
 
 
@@ -34,12 +35,19 @@ def hooks(v: dict) -> list[str]:
     return out
 
 
+def fits(v: dict) -> bool:
+    """Образец для длинного ролика: от 4 минут, название латиницей или кириллицей — его поймут и зритель, и команда."""
+    letters = [c for c in v["title"] if c.isalpha()]
+    known = sum(1 for c in letters if c < "\u0530")
+    return v.get("seconds", MIN_SEC) >= MIN_SEC and not v["is_short"] and known >= len(letters) * .8
+
+
 def tidy(found: list[dict]) -> list[dict]:
-    """Без повторов и шортсов, не больше двух роликов с канала, сильные сверху."""
+    """Без повторов и коротких роликов, не больше двух с одного канала, сильные сверху."""
     out, seen, per = [], set(), {}
     for v in sorted(found, key=lambda v: -v["score"]):
         ch = v.get("channel_id") or v["channel"]
-        if v["id"] in seen or v["is_short"] or per.get(ch, 0) >= 2:
+        if v["id"] in seen or not fits(v) or per.get(ch, 0) >= 2:
             continue
         seen.add(v["id"])
         per[ch] = per.get(ch, 0) + 1
@@ -52,6 +60,7 @@ async def get(root: Path, genre: str, search, force: bool = False) -> dict:
     f = Path(root) / "feed" / f"{genre}.json"
     try:
         old = json.loads(f.read_text("utf-8"))
+        old = old if old.get("v") == VERSION else None
     except (OSError, ValueError):
         old = None
     if old and time.time() - old["at"] < (600 if force else TTL):
@@ -60,7 +69,7 @@ async def get(root: Path, genre: str, search, force: bool = False) -> dict:
         found = []
         for q in GENRES[genre][1]:
             found += await search(q, DAYS)
-        new = {"at": time.time(), "genre": genre, "items": tidy(found)}
+        new = {"v": VERSION, "at": time.time(), "genre": genre, "items": tidy(found)}
     except Exception as e:
         if old:
             return {**old, "warning": f"Лента не обновилась, показана прошлая: {type(e).__name__}"}

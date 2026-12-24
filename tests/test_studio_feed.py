@@ -29,6 +29,11 @@ def test_tidy_and_hooks():
     assert feed.hooks({"title": "Somehow calm", "outlier": None}) == []
 
 
+def test_only_long_and_readable():
+    ok = [vid(1, title="Монголы и степь: 1206 год"), vid(2, title="Rome 😱", seconds=900)]
+    assert len(feed.tidy(ok + [vid(3, title="भारत कैसे बना?"), vid(4, seconds=130)])) == 2
+
+
 def test_feed_saves_quota(tmp_path):
     calls = []
 

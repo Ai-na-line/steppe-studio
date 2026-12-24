@@ -435,7 +435,7 @@ async def yt_search(query: str, n: int = 25, days: int = 0) -> list:
             "https://www.googleapis.com/youtube/v3/search",
             params=dict(part="snippet", q=query, type="video", order="viewCount",
                         maxResults=n, key=YT_KEY,
-                        **({"publishedAfter": time.strftime("%Y-%m-%dT00:00:00Z", time.gmtime(time.time() - days * 86400))} if days else {})),
+                        **({"relevanceLanguage": "en", "publishedAfter": time.strftime("%Y-%m-%dT00:00:00Z", time.gmtime(time.time() - days * 86400))} if days else {})),
         )
         yt_ok(s)
         ids = [i["id"]["videoId"] for i in s.json().get("items", [])]
