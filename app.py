@@ -873,7 +873,7 @@ def voice_fresh(p: dict, lang: str) -> list[int]:
 def run_ff(cmd: list, what: str, cwd: Path | None = None):
     r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=cwd)
     if r.returncode:
-        raise RuntimeError(f"{what}: {r.stderr[-400:]}")
+        raise RuntimeError(f"{what}: {r.stderr if len(r.stderr) < 700 else r.stderr[:350] + ' … ' + r.stderr[-300:]}")
 
 
 def music_file(d: Path, p: dict) -> Path | None:

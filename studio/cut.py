@@ -53,7 +53,7 @@ def scene_cmd(medias: list, slots: list, voice: Path, out: Path, *, zoom, first_
             if info["audio"] and amb is None:
                 amb = m
         fc.append(f"[{idx}:v]{chain},trim=end_frame={frames},setpts=PTS-STARTPTS,setsar=1,"
-                  f"format=yuv420p,settb=1/{FPS}[p{j}]")
+                  f"format=yuv420p,fps={FPS}[p{j}]")  # fps последним: setpts в FFmpeg 7 сбрасывает частоту, xfade падает
         idx += 1
     cur, t = "p0", 0.0
     for j in range(1, len(medias)):

@@ -135,3 +135,14 @@ def test_hermes_folder(studio, monkeypatch, tmp_path):  # noqa: F811
                          ("done", {"d__png": png_bytes(), "e__png": png_bytes()})):
         with pytest.raises(RuntimeError):
             run(reply, **files)
+
+
+def test_xfade_inputs_have_frame_rate(tmp_path):
+    """FFmpeg 7 (на сервере) требует постоянную частоту на входе xfade: fps должен идти после setpts."""
+    from studio import cut
+    pic = tmp_path / "a.png"
+    pic.write_bytes(png_bytes())
+    cmd, _ = cut.scene_cmd([pic, pic], [3.0, 3.0], pic, tmp_path / "o.mp4", zoom=lambda i, n: None)
+    graph = cmd[cmd.index("-filter_complex") + 1].split(";")
+    for part in graph[:2]:
+        assert part.rindex("fps=") > part.rindex("setpts=")
