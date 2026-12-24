@@ -55,9 +55,7 @@ ul{margin:4px 0 10px 18px;padding:0}
 <aside>
   <h1>⚔ Steppe Studio</h1>
   <a href="/music/" style="display:block;padding:10px;color:#99f5d8">♫ Steppe Music · Студия</a>
-  <a href="/shorts/" style="display:block;padding:10px;color:#ffb481">▶ Simulation Lab · Shorts · YouTube</a>
-  <a href="/race/" style="display:block;padding:10px;color:#c1fa55">▶ 3D-гонки · Neon Rush</a>
-  <div class="sub">Конвейер роликов · v5.1 (GitHub)</div>
+  <div class="sub">Конвейер роликов · v5.4</div>
   <a href="/city" style="display:block;margin-top:12px;padding:8px 10px;border:1px solid var(--gold);border-radius:6px;color:var(--gold);text-decoration:none;font-weight:600;text-align:center">AI City · штаб агентов</a>
   <div style="margin:18px 0 8px" class="lbl">Новый проект</div>
   <input id="npName" placeholder="Название (напр. Битва на Калке)">
@@ -227,6 +225,7 @@ function vScenes(){const s=P.script;if(!s)return panel("<h2>5. Анимация<
   panel(`<h2>5. Анимация — Flow или Veo</h2>
   <p class="sub"><b>Flow</b> (по подписке): кадр плана → стартовый кадр во Flow → промпт → готовый клип. Назовите файлы <b>scene-003-2.mp4</b> (сцена 3, план 2) и бросьте все сразу в поле ниже: они разложатся сами.<br>
   <b>Veo</b> (через API, платно ≈ $${CFG.veo_clip_usd} за клип) — только для главных планов. Планы без клипа пойдут в видео кадром${CFG.ken_burns?" с движением камеры":""}, поэтому анимировать всё не обязательно.</p>
+  <div id="flowBest"></div>
   <div class="row"><a href="/api/projects/${P.id}/flow-prompts.txt"><button class="ghost">Скачать все промпты .txt</button></a>
    <button class="ghost" onclick="veoAll()">Veo для всех без клипа</button>
    <span class="sub">Клипов ${have} из ${plan.length}</span></div>
@@ -238,7 +237,9 @@ function vScenes(){const s=P.script;if(!s)return panel("<h2>5. Анимация<
     <label class="drop ${f?'has':''}" style="display:block;margin:6px 0" ondragover="event.preventDefault()" ondrop="dropF(event,'${h.key}')">
      ${f?(isImg(f)?`<img src="${url}" alt="">`:`<video src="${url}" muted preload="metadata"></video>`)+"<br>заменить":im?`<img src="/files/${P.id}/images/${im}?t=${P.updated}" alt="" loading="lazy" style="opacity:.45"><br>клипа нет`:"нет ни кадра, ни клипа"}
      <input type="file" hidden accept="video/*,image/*" onchange="upF(this.files[0],'${h.key}')"></label>
-    <div class="row"><button class="ghost" style="padding:3px 10px" data-t="${esc(flowPrompt(h))}" onclick="cp(this)">промпт для Flow</button>${i||!im?"":`<button class="ghost" style="padding:3px 10px" onclick="veoOne(${c.n})">Veo</button>`}</div></div>`}).join("")}</div>`).join("")}`)}
+    <div class="row"><button class="ghost" style="padding:3px 10px" data-t="${esc(flowPrompt(h))}" onclick="cp(this)">промпт для Flow</button>${i||!im?"":`<button class="ghost" style="padding:3px 10px" onclick="veoOne(${c.n})">Veo</button>`}</div></div>`}).join("")}</div>`).join("")}`);flowBest()}
+async function flowBest(){let q;try{q=(await api(`/api/projects/${P.id}/flow-queue`)).queue.filter(x=>x.pick)}catch(e){return}const b=$("#flowBest");if(!b||!q.length)return;
+  b.innerHTML=`<h3>Сюда стоит потратить бонусы сегодня</h3><p class="sub">Остальные планы ${CFG.live?"Studio оживит сама и бесплатно":"пойдут кадром с движением камеры"}.</p>${q.map(x=>`<div class="row" style="margin:6px 0"><img src="${x.image}" alt="" style="width:120px;border-radius:6px"><span style="flex:1"><b>Сцена ${x.n}, план ${x.s}</b><br><span class="sub">${esc(x.why)}</span></span><button class="ghost" data-t="${esc(x.prompt)}" onclick="cp(this)">промпт для Flow</button></div>`).join("")}`}
 const isImg=f=>[".png",".jpg",".jpeg",".webp"].some(x=>f.toLowerCase().endsWith(x));
 const noDot=t=>{t=t.trim();return t.endsWith(".")?t.slice(0,-1):t};
 const flowPrompt=h=>`${noDot(h.motion_prompt)}. Single continuous shot, realistic cinematic footage, no text on screen. Audio: ${noDot(h.sound||"natural ambient sound")}. No music, no speech.`;
@@ -259,13 +260,14 @@ function vVoice(){const sv=P.stale_voice||{};panel(`<h2>6. Озвучка</h2><p
   <span class="sub">Готово: ${P.audio_langs.map(l=>l+((sv[l]||[]).length?` (устарело ${sv[l].length})`:"")).join(", ")||"—"}</span></div>
   ${P.audio_langs.map(l=>`<div style="margin-top:10px"><span class="lbl">${l} · сцена 1</span><br><audio controls src="/files/${P.id}/audio/${l}/001.mp3?t=${P.updated}"></audio></div>`).join("")}`)}
 
-async function lookSet(){P.look={titles:$("#lkT").checked,subs:$("#lkS").checked,cards:$("#lkK").checked,score:$("#lkM").checked,score_vol:+$("#lkV").value,look:$("#lkL").checked,ambience:+$("#lkA").value,credits:$("#lkC").value};
+async function lookSet(){P.look={titles:$("#lkT").checked,subs:$("#lkS").checked,cards:$("#lkK").checked,motion:$("#lkO").checked,score:$("#lkM").checked,score_vol:+$("#lkV").value,look:$("#lkL").checked,ambience:+$("#lkA").value,credits:$("#lkC").value};
   try{await api(`/api/projects/${P.id}/look`,{method:"PUT",body:JSON.stringify(P.look)})}catch(e){alert(e.message)}}
 function vMontage(){const m=P.music,seo=P.seo||{},lk=P.look;panel(`<h2>7. Монтаж</h2><p class="sub">Планы каждой сцены (клип или кадр${CFG.ken_burns?" с движением камеры":""}) делят между собой реплику и переходят друг в друга наплывом → титры и звук клипов → склейка в 1080p → музыка с автоприглушением под голос → громкость по стандарту YouTube (−14 LUFS) → субтитры .srt и главы.</p>
   <div class="chips" style="margin:10px 0">
    <label><input type="checkbox" id="lkT" ${lk.titles?"checked":""} onchange="lookSet()"> название, главы и финальные титры</label>
    <label><input type="checkbox" id="lkS" ${lk.subs?"checked":""} onchange="lookSet()"> субтитры в кадре</label>
    <label><input type="checkbox" id="lkK" ${lk.cards?"checked":""} onchange="lookSet()"> заставки глав</label>
+   <label><input type="checkbox" id="lkO" ${lk.motion?"checked":""} onchange="lookSet()"> живые кадры</label>
    <label><input type="checkbox" id="lkM" ${lk.score?"checked":""} onchange="lookSet()"> музыка под голосом</label>
    <label>громкость музыки <input type="range" id="lkV" min="0.05" max="1" step="0.01" value="${lk.score_vol}" style="width:120px" onchange="lookSet()"></label>
    <label><input type="checkbox" id="lkL" ${lk.look?"checked":""} onchange="lookSet()"> киноцвет и зерно</label>

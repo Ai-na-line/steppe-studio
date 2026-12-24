@@ -15,6 +15,7 @@ import subprocess
 import threading
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import edge_tts
@@ -24,10 +25,10 @@ from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from studio import cut, facts, llm, maps, shots, smart, score
+from studio import cut, facts, llm, maps, motion, shots, smart, score
 from studio.llm import GEMINI_KEY, post_retry
 
-VERSION = "5.3"
+VERSION = "5.4"
 BASE = Path(__file__).parent
 ROOT_DATA = Path(os.getenv("DATA_DIR", BASE / "data"))
 DATA = ROOT_DATA / "projects"
@@ -58,6 +59,7 @@ SCRIPT_REVIEW = os.getenv("SCRIPT_REVIEW", "1").strip() not in ("0", "false", "n
 # 1 — не собирать видео, пока все факты сценария и карт не сверены с источниками
 FACT_GATE = os.getenv("FACT_GATE", "1").strip() not in ("0", "false", "no", "")
 # Плавный наезд/панорама на статичных кадрах вместо «замороженной» картинки
+FLOW_PER_DAY = int(os.getenv("FLOW_PER_DAY", "5"))      # сколько клипов в день советовать: 50 бесплатных бонусов / 10 за клип
 KEN_BURNS = os.getenv("KEN_BURNS", "1").strip() not in ("0", "false", "no", "")
 # Громкость YouTube: −14 LUFS
 LOUDNORM = "loudnorm=I=-14:TP=-1.5:LRA=11"
@@ -637,6 +639,39 @@ async def run_maps(pid: str, force: bool = False):
         log(pid, f"Ошибка карт: {e}")
 
 
+def live_clip(pid: str, img: Path, sh: dict, dur: float, move: str) -> Path:
+    """Живой клип из кадра: объём, небо, огонь, снег. Одинаковый второй раз не рисует. Не вышло — остаётся сам кадр."""
+    box, fx = pdir(pid).resolve() / "motion", motion.effects(sh)
+    out = box / f"{img.stem}.{motion.fingerprint(img, dur, move, fx)}.mp4"
+    try:
+        if not out.exists():
+            motion.render(img, dur, move, fx, out)
+            for old in sorted(box.glob(f"{img.stem}.*.mp4"), key=lambda f: -f.stat().st_mtime)[3:]:
+                old.unlink(missing_ok=True)
+        return out
+    except Exception as e:
+        log(pid, f"План {img.stem} пошёл обычным кадром: {e}")
+        return img
+
+
+def flow_plan(p: dict) -> list[dict]:
+    """Планы без клипа, которые попадут в ролик, с оценкой: где бонусы Flow нужнее всего. Без ИИ, бесплатно."""
+    d, out, prev = pdir(p["id"]), [], None
+    for sc in (p.get("script") or {}).get("scenes", []):
+        new, prev = sc.get("chapter") != prev, sc.get("chapter")
+        audio = d / "audio" / "en" / f"{sc['n']:03d}.mp3"
+        dur = (ffprobe_dur(audio) if audio.exists() else smart.words(sc["narration"]) / 2.5) + .35
+        got = [sh for sh in shots.of_scene(sc) if (d / "images" / f"{sh['key']}.png").exists() or list((d / "clips").glob(f"{sh['key']}.*"))]
+        count = len(maps.layout(sc["narration"], dur, sc["map"], len(got))[0]) - 1 if sc.get("map") else len(shots.cuts(sc["narration"], dur, len(got)))
+        for sh in got[:count]:
+            if (d / "images" / f"{sh['key']}.png").exists() and not list((d / "clips").glob(f"{sh['key']}.*")):
+                score_, why = motion.flow_score(sh, sc["n"] == 1 and sh["s"] == 1, new and sh["s"] == 1)
+                out.append({"key": sh["key"], "n": sc["n"], "s": sh["s"], "beat": sh["beat"], "score": score_, "why": why, "prompt": shots.flow_prompt(sh),
+                            "image": f"/files/{p['id']}/images/{sh['key']}.png", "save_as": f"scene-{sh['key'].replace('_', '-')}.mp4"})
+    best = motion.pick(out, FLOW_PER_DAY)
+    return sorted(({**c, "pick": c["key"] in best} for c in out), key=lambda c: (not c["pick"], -c["score"], c["key"]))
+
+
 CARD_SEC = 3.2      # заставка главы
 
 
@@ -1090,6 +1125,15 @@ def run_montage(pid: str, langs: list):
                     at = None
                     slots = shots.cuts(lines[i - 1], whole, len(media[i - 1]))
                     used = media[i - 1][:len(slots)]
+                if lk.motion and motion.ready():
+                    live = [j for j, m in enumerate(used) if m.parent.name == "images"]
+                    if live:
+                        set_status(pid, "montage", "running", f"Монтаж {lang}: оживляю кадры сцены {i}/{n}")
+                    by_key = {sh["key"]: sh for sh in shots.of_scene(sc)}
+                    with ThreadPoolExecutor(2) as pool:
+                        jobs = {j: pool.submit(live_clip, pid, used[j], by_key.get(used[j].stem, {}), slots[j] + (shots.XFADE if j < len(used) - 1 else 0.1),
+                                               motion.MOVES[(shot_no + j) % len(motion.MOVES)]) for j in live}
+                    used = [jobs[j].result() if j in jobs else m for j, m in enumerate(used)]
                 planned += len(used)
                 set_status(pid, "montage", "running", f"Монтаж {lang}: сцена {i}/{n}, планов {len(used)}")
                 dur = sum(slots)
@@ -1387,7 +1431,7 @@ def config():
             "image_model": IMAGE_MODEL if IMAGE_PROVIDER != "hermes" else "Hermes → подписка ChatGPT",
             "image_provider": IMAGE_PROVIDER, "image_usd": IMAGE_PRICE_USD,
             "veo_model": VEO_MODEL, "veo_clip_usd": round(8 * VEO_PRICE_PER_SEC, 2),
-            "script_review": SCRIPT_REVIEW, "ken_burns": KEN_BURNS}
+            "script_review": SCRIPT_REVIEW, "ken_burns": KEN_BURNS, "live": motion.ready()}
 
 
 @app.get("/api/projects")
@@ -1704,13 +1748,8 @@ def storyboard(pid: str, req: StoryReq, bg: BackgroundTasks):
 
 @app.get("/api/projects/{pid}/flow-queue")
 def flow_queue(pid: str):
-    """Что ещё анимировать во Flow: сначала главные планы, потом дополнительные. Для Claude и для человека."""
-    p = load(pid)
-    d = pdir(pid)
-    q = [{"key": sh["key"], "beat": sh["beat"], "prompt": shots.flow_prompt(sh),
-          "image": f"/files/{pid}/images/{sh['key']}.png", "save_as": f"scene-{sh['key'].replace('_', '-')}.mp4"}
-         for sh in sorted(shots.of_script(p.get("script")), key=lambda x: (x["s"] > 1, x["n"], x["s"]))
-         if (d / "images" / f"{sh['key']}.png").exists() and not list((d / "clips").glob(f"{sh['key']}.*"))]
+    """Что оживить во Flow: первыми планы, где настоящее движение важнее всего (pick), остальное Studio оживит сама."""
+    q = flow_plan(load(pid))
     return {"count": len(q), "queue": q}
 
 
@@ -1718,6 +1757,7 @@ class LookReq(BaseModel):
     titles: bool = True                               # название, главы, финальные титры
     subs: bool = True                                 # субтитры прямо в кадре
     cards: bool = True                                # заставка перед каждой новой главой
+    motion: bool = True                               # живые кадры: объём, небо, огонь, снег
     look: bool = True                                 # цвет, виньетка, зерно
     score: bool = True                                # своя музыка под голосом, если свой трек не выбран
     score_vol: float = Field(0.25, ge=0.05, le=1)
@@ -1934,12 +1974,6 @@ def flow_prompts(pid: str):
     path = pdir(pid) / "flow_prompts.txt"
     path.write_text("\n".join(lines), "utf-8")
     return FileResponse(path, filename=f"flow_prompts_{pid}.txt")
-
-from races.queue_api import install as install_races
-install_races(app, DATA.parent / "races")
-
-from shorts.api import install as install_shorts
-install_shorts(app, DATA.parent)
 
 from soundlab.api import install as install_music
 install_music(app, DATA.parent)

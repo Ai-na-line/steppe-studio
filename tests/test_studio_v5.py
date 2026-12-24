@@ -67,9 +67,18 @@ def test_storyboard_to_video(studio, monkeypatch):  # noqa: F811
     assert len(p["images"]) == 17 and p["status"]["images"]["state"] == "error"
     assert "002_3" in p["status"]["images"]["msg"]
 
+    # короткая реплика вмещает один план — советуем только то, что попадёт в ролик
     q = c.get(f"/api/projects/{pid}/flow-queue").json()
-    assert q["count"] == 17 and [x["key"] for x in q["queue"][:7]] == ["001", "002", "003", "004", "005", "006", "001_2"]
-    assert q["queue"][6]["save_as"] == "scene-001-2.mp4" and "Audio: hooves" in q["queue"][6]["prompt"]
+    assert sorted(x["key"] for x in q["queue"]) == ["001", "002", "003", "004", "005", "006"]
+    # длинная реплика вмещает все планы; отобранные стоят первыми, не больше одного со сцены
+    with monkeypatch.context() as mp:
+        mp.setattr(app.smart, "words", lambda t: 60)
+        q = c.get(f"/api/projects/{pid}/flow-queue").json()
+    best = [x for x in q["queue"] if x["pick"]]
+    assert q["count"] == 17 and q["queue"][:len(best)] == best and 1 <= len(best) <= app.FLOW_PER_DAY
+    assert len({x["n"] for x in best}) == len(best)
+    extra = next(x for x in q["queue"] if x["key"] == "001_2")
+    assert extra["save_as"] == "scene-001-2.mp4" and "Audio: hooves" in extra["prompt"]
 
     clip = tmp / "c.mp4"
     subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc=s=640x360:d=2", "-f", "lavfi", "-i",

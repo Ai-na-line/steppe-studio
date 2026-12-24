@@ -6,7 +6,7 @@ import cv2
 import numpy as np
 import pytest
 
-from studio import atlas, facts, maps, score, smart
+from studio import atlas, facts, maps, motion, score, smart
 from tests.test_studio_v4 import fake_ask, png_bytes, studio  # noqa: F401
 
 # Что точно известно: какие города держава в этот год держала (да) и какие нет.
@@ -88,6 +88,32 @@ def test_score_follows_scenes(tmp_path):
     loud = [np.sqrt((x[k * score.SR:(k + 3) * score.SR] ** 2).mean()) for k in range(1, 34, 3)]
     assert min(loud) > .02                                                   # без провалов в тишину
     assert np.abs(np.diff(x[:, 0])).max() < .2                               # без щелчков на стыках
+
+
+def test_motion_words_and_flow_choice():
+    assert motion.effects({"image_prompt": "Snow falls on the steppe, no fire"}) == ["snow"]
+    assert motion.effects({"image_prompt": "Campfire inside a yurt, snow outside"}) == ["fire", "indoor"]
+    ride, sit = {"motion_prompt": "Riders gallop across the plain."}, {"motion_prompt": "Slow push in on the map."}
+    assert motion.flow_score(ride, False, False)[0] > motion.flow_score(sit, False, False)[0] == 0
+    c = [{"key": "001", "n": 1, "score": 6}, {"key": "001_2", "n": 1, "score": 9}, {"key": "004", "n": 4, "score": 5}, {"key": "005", "n": 5, "score": 0}]
+    assert motion.pick(c, 5) == ["001_2", "004"] and motion.pick(c, 1) == ["001_2"]
+
+
+@pytest.mark.parametrize("move", motion.MOVES)
+def test_live_frame(move, tmp_path):
+    from studio import motion_draw
+    y, x = np.mgrid[:270, :480]
+    im = np.stack([x // 2, y // 2, (x + y) // 4], 2).astype(np.uint8)
+    im[150:200, 200:240] = (40, 200, 255)                                    # костёр со светлой серединой
+    im[165:190, 208:232] = (120, 240, 255)
+    depth = np.clip((y - 90) / 180, 0, 1).astype(np.float32)
+    sc = motion_draw.Scene(im, 4.0, move, ["fire", "snow", "mist"], depth)
+    a, b = sc.frame(0.0), sc.frame(3.9)
+    assert a.shape == (1080, 1920, 3) and np.abs(a.astype(int) - b).mean() > 1
+    assert np.abs(sc.frame(1.0).astype(int) - sc.frame(1.0 + 1 / 30)).mean() < 12      # без рывков между соседними кадрами
+    assert len(sc.flows) == 2
+    sc.sound(tmp_path / "a.wav")
+    assert (tmp_path / "a.wav").stat().st_size == 44 + 4 * 48000 * 2
 
 
 @pytest.mark.parametrize("spec", [
