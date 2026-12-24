@@ -2,7 +2,7 @@
 # Значения ${...} берутся из переменных стека в Portainer или из файла .env рядом.
 services:
   steppe-studio:
-    image: steppe-studio-local:studio-5.1
+    image: steppe-studio-local:studio-5.2
     pull_policy: build
     build: .
     restart: unless-stopped

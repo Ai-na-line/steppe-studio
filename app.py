@@ -27,7 +27,7 @@ from pydantic import BaseModel, Field
 from studio import cut, facts, llm, maps, shots, smart
 from studio.llm import GEMINI_KEY, post_retry
 
-VERSION = "5.1"
+VERSION = "5.2"
 BASE = Path(__file__).parent
 ROOT_DATA = Path(os.getenv("DATA_DIR", BASE / "data"))
 DATA = ROOT_DATA / "projects"
@@ -618,7 +618,9 @@ async def run_maps(pid: str, force: bool = False):
                     continue
                 keys = [sh["key"] for sh in shots.of_scene(by[m["n"]])]
                 try:
-                    made[m["n"]] = maps.normalize({**m, "share": 1 if m["kind"] == "battle" else .65,
+                    if m["kind"] in ("quote", "scroll"):
+                        m["image"] = keys[0]
+                    made[m["n"]] = maps.normalize({**m, "share": 1 if m["kind"] == "battle" else .65 if m["kind"] == "map" else .55,
                                                    "insets": keys[:2] if m["kind"] == "battle" else []})
                 except (ValueError, TypeError) as e:
                     skipped.append(f"{m['n']}: {e}")
@@ -635,14 +637,17 @@ async def run_maps(pid: str, force: bool = False):
         log(pid, f"Ошибка карт: {e}")
 
 
-def map_clip(pid: str, sc: dict, dur: float, lang: str) -> Path:
+CARD_SEC = 3.2      # заставка главы
+
+
+def map_clip(pid: str, sc: dict, dur: float, lang: str, pre: str = "") -> Path:
     """Готовая карта сцены нужной длины. Одинаковую второй раз не рисует."""
     d = pdir(pid).resolve()
     box, img = d / "maps", d / "images"
-    out = box / f"{sc['n']:03d}_{maps.fingerprint(sc['map'], dur, lang, img)}.mp4"
+    out = box / f"{pre}{sc['n']:03d}_{maps.fingerprint(sc['map'], dur, lang, img)}.mp4"
     if not out.exists():
         maps.render(sc["map"], dur, lang, img, out)
-        for old in sorted(box.glob(f"{sc['n']:03d}_*.mp4"), key=lambda f: -f.stat().st_mtime)[6:]:
+        for old in sorted(box.glob(f"{pre}{sc['n']:03d}_*.mp4"), key=lambda f: -f.stat().st_mtime)[6:]:
             old.unlink(missing_ok=True)
     return out
 
@@ -652,8 +657,8 @@ def run_map_preview(pid: str, n: int):
         sc = load(pid)["script"]["scenes"][n - 1]
         audio = pdir(pid) / "audio" / "en" / f"{n:03d}.mp3"
         dur = (ffprobe_dur(audio) if audio.exists() else smart.words(sc["narration"]) / 2.5) + .35
-        t, _ = maps.split(sc["narration"], dur, sc["map"]["share"], 0 if whole_map(sc) else 1)
-        map_clip(pid, sc, max(t, 3.0) + (shots.XFADE if t < dur else 0), "en")
+        slots, at = maps.layout(sc["narration"], dur, sc["map"], 0 if whole_map(sc) else 1)
+        map_clip(pid, sc, max(slots[at], 3.0) + (shots.XFADE if len(slots) > 1 and at == 0 else 0.1), "en")
         log(pid, f"Карта сцены {n} нарисована")
         mutate(pid, lambda p: p.setdefault("map_errors", {}).pop(str(n), None))
     except Exception as e:
@@ -1069,18 +1074,20 @@ def run_montage(pid: str, langs: list):
             seo = (p.get("seo") or {}).get(lang) or {}
             names = {c["chapter"]: c["title"] for c in seo.get("chapters", [])}
             title = s.get("title_ru") if lang == "ru" and s.get("title_ru") else s.get("title", "")
-            segs, durs, planned, shot_no = [], [], 0, 1
+            segs, durs, planned, shot_no, parts, chap = [], [], 0, 1, [], 0
             for i, sc in enumerate(scenes, 1):
                 audio = d / "audio" / lang / f"{i:03d}.mp3"
                 if not audio.exists():
                     raise RuntimeError(f"нет озвучки {lang} для сцены {i}")
                 whole = ffprobe_dur(audio) + 0.35
                 if sc.get("map"):
-                    t, rest = maps.split(lines[i - 1], whole, sc["map"]["share"], len(media[i - 1]))
-                    slots = [t] + (shots.cuts(rest, whole - t, len(media[i - 1])) if rest else [])
-                    set_status(pid, "montage", "running", f"Монтаж {lang}: рисую карту сцены {i}/{n}")
-                    used = [map_clip(pid, sc, t + (shots.XFADE if rest else 0.1), lang)] + media[i - 1][:len(slots) - 1]
+                    slots, at = maps.layout(lines[i - 1], whole, sc["map"], len(media[i - 1]))
+                    set_status(pid, "montage", "running", f"Монтаж {lang}: рисую вставку сцены {i}/{n} ({maps.KINDS[sc['map']['kind']]})")
+                    clip = map_clip(pid, sc, slots[at] + (shots.XFADE if len(slots) > 1 and at == 0 else 0.1), lang)
+                    used = media[i - 1][:len(slots) - 1]
+                    used = [clip] + used if at == 0 else used + [clip]
                 else:
+                    at = None
                     slots = shots.cuts(lines[i - 1], whole, len(media[i - 1]))
                     used = media[i - 1][:len(slots)]
                 planned += len(used)
@@ -1088,11 +1095,19 @@ def run_montage(pid: str, langs: list):
                 dur = sum(slots)
                 new = i == 1 or sc.get("chapter") != scenes[i - 2].get("chapter")
                 last = i == n or sc.get("chapter") != scenes[i].get("chapter")
-                ev = []
+                ev, card, name = [], 0.0, names.get(sc.get("chapter"), sc.get("chapter"))
+                chap += bool(new and sc.get("chapter"))
+                if lk.cards and new and i > 1 and name:
+                    pic = next(iter(shots.of_scene(sc)))["key"]
+                    clip = map_clip(pid, {"n": i, "map": {"kind": "chapter", "title": name, "num": chap, "image": pic}}, CARD_SEC, lang, "k")
+                    run_ff(cut.card_cmd(clip, work / f"k{i:03d}.mp4", CARD_SEC, lk.look), f"заставка главы {chap}", cwd=work)
+                    segs.append(work / f"k{i:03d}.mp4")
+                    card = ffprobe_dur(segs[-1])
+                    parts.append(("", card))
                 if lk.titles and i == 1 and title:
                     ev.append((0.6, min(5.0, dur - 0.2), "Title", title))
-                elif lk.titles and new and sc.get("chapter"):
-                    ev.append((0.5, min(4.0, dur - 0.2), "Chapter", names.get(sc["chapter"], sc["chapter"])))
+                elif lk.titles and new and name and not card:
+                    ev.append((0.5, min(4.0, dur - 0.2), "Chapter", name))
                 if lk.subs:
                     ev += shots.srt_events(smart.make_srt([lines[i - 1]], [dur]))
                 name = ""
@@ -1101,11 +1116,12 @@ def run_montage(pid: str, langs: list):
                     (work / name).write_text(shots.ass(ev), "utf-8")
                 seg = work / f"{i:03d}.mp4"
                 cmd, _ = cut.scene_cmd(used, slots, audio, seg, zoom=zoom, first_no=shot_no, ass=name, look=lk.look,
-                                       ambience=lk.ambience, fade_in=new, fade_out=last)
+                                       ambience=lk.ambience, fade_in=new, fade_out=last, insert=at)
                 run_ff(cmd, f"сцена {i}", cwd=work)
                 shot_no += len(used)
                 segs.append(seg)
-                durs.append(ffprobe_dur(seg))
+                durs.append(ffprobe_dur(seg) + card)
+                parts.append((lines[i - 1], durs[-1] - card))
             tail = 0.0
             if lk.titles:
                 text = [x for x in lk.credits.splitlines() if x.strip()] or \
@@ -1141,7 +1157,7 @@ def run_montage(pid: str, langs: list):
             run_ff(cmd + ["-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
                           "-t", f"{total:.2f}", "-movflags", "+faststart", str(final)], "звук")
             joined.unlink(missing_ok=True)
-            (out / f"subs_{lang}.srt").write_text(smart.make_srt(lines, durs), "utf-8")
+            (out / f"subs_{lang}.srt").write_text(smart.make_srt(*map(list, zip(*parts))), "utf-8")
             (out / "sources.txt").write_text(facts.sources_text(s, p.get("facts")), "utf-8")
             chs = smart.chapters(scenes, durs)
 
@@ -1594,7 +1610,7 @@ def _need_scene(pid: str, n: int) -> dict:
 @app.get("/api/atlas")
 def get_atlas():
     return {"cities": {k: v[2:] for k, v in maps.atlas.CITIES.items()}, "realms": {k: v[:3] for k, v in maps.atlas.REALMS.items()},
-            "plans": maps.PLANS}
+            "plans": maps.PLANS, "kinds": maps.KINDS}
 
 
 @app.post("/api/projects/{pid}/maps")
@@ -1692,6 +1708,7 @@ def flow_queue(pid: str):
 class LookReq(BaseModel):
     titles: bool = True                               # название, главы, финальные титры
     subs: bool = True                                 # субтитры прямо в кадре
+    cards: bool = True                                # заставка перед каждой новой главой
     look: bool = True                                 # цвет, виньетка, зерно
     ambience: float = Field(0.2, ge=0, le=1)          # звук самих клипов под голосом
     credits: str = Field("", max_length=400)          # строки финальных титров
@@ -1875,7 +1892,9 @@ def capcut_pack(pid: str, lang: str):
     zpath = d / "output" / f"capcut_{lang}.zip"
     with zipfile.ZipFile(zpath, "w", zipfile.ZIP_STORED) as z:
         for f in segs:
-            z.write(f, f"01_scenes/scene_{f.stem}.mp4")
+            if (work / f"k{f.stem}.mp4").exists():      # заставка главы встаёт перед своей сценой
+                z.write(work / f"k{f.stem}.mp4", f"01_scenes/scene_{f.stem}_0_chapter.mp4")
+            z.write(f, f"01_scenes/scene_{f.stem}_1.mp4" if (work / f"k{f.stem}.mp4").exists() else f"01_scenes/scene_{f.stem}.mp4")
         for f in sorted((d / "audio" / lang).glob("*.mp3")):
             z.write(f, f"02_voice/voice_{f.stem}.mp3")
         for f in sorted((d / "images").glob("*.png")) if (d / "images").exists() else []:

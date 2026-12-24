@@ -323,7 +323,9 @@ def make_srt(lines: list, durs: list, max_chars: int = 84, pad: float = 0.35) ->
                 chunks.append(p[:cut].strip())
                 p = p[cut:].strip()
             chunks.append(p)
-        chunks = chunks or [""]
+        if not chunks:              # заставка главы: время идёт, слов нет
+            t0 += dur
+            continue
         speech = max(dur - pad, 0.5)
         total = sum(len(c) for c in chunks) or 1
         t = t0

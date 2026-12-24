@@ -55,11 +55,35 @@ def test_normalize_map():
         smart.normalize_script({"title": "T", "scenes": [{"narration": "a b c d e f g", "map": {"kind": "map"}}]})
 
 
+def test_scroll_quote_and_place():
+    q = {"kind": "quote", "text": "“Word.”", "author": "A", "source": "B", "at": "end", "share": .5}
+    assert maps.normalize(q)["text"] == "Word." and maps.normalize(q)["at"] == "end"
+    for bad in ({**q, "source": ""}, {**q, "text": ""}, {"kind": "scroll", "lines": []}, {"kind": "scroll"}):
+        with pytest.raises(ValueError):
+            maps.normalize(bad)
+    text = "First phrase of the scene here. The second phrase is a little longer than that."
+    slots, at = maps.layout(text, 12, maps.normalize(q), 1)
+    assert at == -1 and len(slots) == 2 and abs(sum(slots) - 12) < .01
+    slots, at = maps.layout(text, 12, maps.normalize({**q, "at": "start"}), 1)
+    assert at == 0 and len(slots) == 2 and abs(sum(slots) - 12) < .01
+    assert maps.layout(text, 12, maps.normalize({**q, "share": 1}), 2) == ([12], 0)
+    assert smart.make_srt(["", "Hello there."], [3.2, 2.0]).split("\n")[1].startswith("00:00:03,200")
+
+
+def test_chapter_card_is_drawn(tmp_path):
+    from studio import maps_draw
+    sc = maps_draw.scene({"spec": {"kind": "chapter", "title": "Forging an Army", "num": 2, "image": "none"}, "dur": 3.2, "lang": "en", "images": str(tmp_path)})
+    assert np.abs(sc.frame(1.6).astype(int) - sc.frame(0)).mean() > 1 and sc.sounds()
+
+
 @pytest.mark.parametrize("spec", [
     {"kind": "map", "realms": ["mongol_1206", "mongol_1221"], "neighbors": ["jin", "khwarazm"]},
     {"kind": "map", "realms": ["golden_horde", "ilkhanate"], "title": "1300"},
     {"kind": "map", "route": ["samarkand", "tabriz"], "army": "JEBE", "count": "20 000", "cities": ["baghdad"]},
     {"kind": "map", "cities": ["venice"]},
+    {"kind": "quote", "text": "A long saying about the steppe. " * 8, "author": "KHAN", "source": "Chronicle", "portrait": ["001", .5, .4, .2]},
+    {"kind": "quote", "text": "Short.", "author": "KHAN", "source": "Chronicle"},
+    {"kind": "scroll", "title": "ORDER", "lines": ["1259 | Möngke dies", "one plain line", "1264 | " + "x" * 60], "image": "001"},
     *({"kind": "battle", "plan": p, "winner": "A", "loser": "B", "river": p == "feint", "insets": ["001"]} for p in maps.PLANS)])
 def test_every_kind_is_drawn(spec, tmp_path):
     from studio import maps_draw

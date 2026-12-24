@@ -33,9 +33,12 @@ def fit(w: int, h: int) -> str:
 
 
 def scene_cmd(medias: list, slots: list, voice: Path, out: Path, *, zoom, first_no: int = 1, ass: str = "",
-              look: bool = True, ambience: float = 0.2, fade_in: bool = False, fade_out: bool = False) -> tuple[list, float]:
-    """zoom(i, frames) → фильтр движения камеры для неподвижного кадра (или None, если выключен)."""
+              look: bool = True, ambience: float = 0.2, fade_in: bool = False, fade_out: bool = False,
+              insert: int | None = None) -> tuple[list, float]:
+    """zoom(i, frames) → фильтр движения камеры для неподвижного кадра (или None, если выключен).
+    insert — место карты, свитка или цитаты: под голосом звучат их звуки, с того момента, когда они появились."""
     dur = sum(slots)
+    late = 0.0
     ins, fc, idx, amb = [], [], 0, None
     for j, (m, slot) in enumerate(zip(medias, slots)):
         length = slot + (XFADE if j < len(medias) - 1 else 0)
@@ -50,8 +53,8 @@ def scene_cmd(medias: list, slots: list, voice: Path, out: Path, *, zoom, first_
             slow = min(max(length / info["dur"], 1.0), 1.5) if info["dur"] else 1.0
             ins += ["-stream_loop", "-1", "-i", str(m)]
             chain = f"setpts={slow:.4f}*(PTS-STARTPTS),{fit(info['w'], info['h'])},fps={FPS}"
-            if info["audio"] and amb is None:
-                amb = m
+            if info["audio"] and (amb is None if insert is None else j == insert % len(medias)):
+                amb, late = m, sum(slots[:j]) if insert is not None else 0.0
         fc.append(f"[{idx}:v]{chain},trim=end_frame={frames},setpts=PTS-STARTPTS,setsar=1,"
                   f"format=yuv420p,fps={FPS}[p{j}]")  # fps последним: setpts в FFmpeg 7 сбрасывает частоту, xfade падает
         idx += 1
@@ -73,12 +76,21 @@ def scene_cmd(medias: list, slots: list, voice: Path, out: Path, *, zoom, first_
     if amb and ambience > 0:
         ins += ["-stream_loop", "-1", "-i", str(amb)]
         fc.append(f"[{idx + 1}:a]aresample=48000,aformat=channel_layouts=stereo,volume={ambience:.2f},"
-                  f"afade=t=in:d=0.4,afade=t=out:st={max(dur - 0.4, 0):.3f}:d=0.4[am]")
+                  + (f"adelay={int(late * 1000)}:all=1," if late else "") +
+                  f"afade=t=in:st={late:.3f}:d=0.4,afade=t=out:st={max(dur - 0.4, 0):.3f}:d=0.4[am]")
         fc.append("[vo][am]amix=inputs=2:duration=first:normalize=0[a]")
     else:
         fc.append("[vo]anull[a]")
     return (["ffmpeg", "-y", "-v", "error", *ins, "-filter_complex", ";".join(fc), "-map", "[v]", "-map", "[a]",
              "-t", f"{dur:.3f}", *ENC, str(out)], dur)
+
+
+def card_cmd(clip: Path, out: Path, seconds: float, look: bool = True) -> list:
+    """Заставка главы: из темноты в темноту, со своим звуком."""
+    vf = ",".join(([LOOK] if look else []) + ["fade=t=in:d=0.4", f"fade=t=out:st={seconds - .4:.2f}:d=0.4", "setsar=1,format=yuv420p"])
+    return ["ffmpeg", "-y", "-v", "error", "-i", str(clip), "-filter_complex",
+            f"[0:v]fps={FPS},trim=end_frame={round(seconds * FPS)},{vf}[v];[0:a]aresample=48000,aformat=channel_layouts=stereo,volume=0.5,apad[a]",
+            "-map", "[v]", "-map", "[a]", "-t", f"{seconds:.3f}", *ENC, str(out)]
 
 
 def end_cmd(bg: Path | None, out: Path, ass: str, seconds: float = 6.0) -> list:

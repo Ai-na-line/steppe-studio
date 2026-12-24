@@ -157,7 +157,7 @@ function vScript(){const s=P.script,rv=P.review;let ch="";panel(`
    <button onclick="act('script',{minutes:+$('#mins').value,review:$('#rvOn').checked})" ${P.summary?"":"disabled"}>${s?"Написать заново":"Написать сценарий"}</button>
    ${s?`<button class="ghost" onclick="act('review')">Отредактировать ещё раз</button><button class="ghost" onclick="editJSON()">Редактировать JSON</button>`:""}
    ${s?`<button onclick="story()">${s.scenes.some(c=>(c.shots||[]).length)?"Раскадровка заново":"Раскадровка: 3 плана на сцену"}</button>`:""}
-   ${s?`<button onclick="act('maps',{force:false})">Придумать карты</button><button onclick="act('facts',{force:false})">Проверить историю</button>`:""}
+   ${s?`<button onclick="act('maps',{force:false})">Придумать карты и вставки</button><button onclick="act('facts',{force:false})">Проверить историю</button>`:""}
    ${P.script_draft?`<button class="ghost" onclick="act('script/revert')" title="Поменять местами текущую версию и предыдущую">⇄ Предыдущая версия</button>`:""}</div>
   ${rv?`<div class="card" style="margin-top:14px;background:#17130f"><div class="row"><div class="score">${rv.score}/10</div><div class="sub">хук ${rv.hook_score}/10 · переписано сцен: ${rv.changed} · ${esc(rv.model)}${rv.stale?" · <span class='err'>сценарий менялся после редактуры</span>":""}</div></div>
    <p>${esc(rv.verdict)}</p>
@@ -206,18 +206,18 @@ function vImages(){const s=P.script;if(!s)return panel("<h2>4. Кадры</h2><p
 
 const PLN={feint:"ложное отступление",encircle:"окружение",charge:"лобовой удар"};
 function mapsBox(){const s=P.script,A=P.maps||{},E=P.map_errors||{};
-  const say=m=>m.kind=="battle"?`схема боя: ${PLN[m.plan]}, ${m.winner} — ${m.loser}`:`карта: ${[...m.realms,...m.cities,...m.route.filter(x=>typeof x=="string")].join(", ")}`;
-  return`<h2 style="margin-top:28px">Карты и схемы боя</h2><p class="sub">Рисует сам сервер, бесплатно. Карта идёт в начале сцены (или на всю сцену), потом кадры. Границы степных держав приблизительные, об этом написано на карте.</p>
-  <button onclick="act('maps',{force:false})">Придумать карты</button>
+  const say=m=>m.kind=="quote"?`цитата: ${m.author}`:m.kind=="scroll"?`свиток: ${m.title||m.lines[0]}`:m.kind=="battle"?`схема боя: ${PLN[m.plan]}, ${m.winner} — ${m.loser}`:`карта: ${[...m.realms,...m.cities,...m.route.filter(x=>typeof x=="string")].join(", ")}`;
+  return`<h2 style="margin-top:28px">Карты, схемы боя, свитки и цитаты</h2><p class="sub">Рисует сам сервер, бесплатно. Вставка идёт в начале или в конце сцены (at: start / end) либо занимает её целиком. Границы степных держав приблизительные, об этом написано на карте.</p>
+  <button onclick="act('maps',{force:false})">Придумать вставки</button>
   <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px;margin-top:14px">${s.scenes.map(c=>{const m=c.map,f=A[c.n];return m?`<div style="background:#0f0d0a;border-radius:8px;padding:8px;border-top:2px solid var(--gold)">
    <b style="color:var(--gold)">${c.n}</b> <span class="sub">${esc(say(m))} · ${Math.round(m.share*100)}% сцены</span>
    ${f?`<video controls preload="metadata" style="width:100%;border-radius:6px;margin-top:6px" src="/files/${P.id}/maps/${f}"></video>`:""}
    ${E[c.n]?`<div class="err">${esc(E[c.n])}</div>`:""}
    <div class="row" style="margin-top:6px"><button class="ghost" onclick="act('maps/${c.n}/preview')">${f?"Перерисовать":"Посмотреть"}</button><button class="ghost" onclick="editMap(${c.n})">Изменить</button><button class="ghost" onclick="dropMap(${c.n})">Убрать</button></div></div>`
-   :`<div style="background:#0f0d0a;border-radius:8px;padding:8px"><b>${c.n}</b> <span class="sub">${esc(c.narration.slice(0,90))}…</span> <a href="#" class="sub" onclick="event.preventDefault();editMap(${c.n})">добавить карту</a></div>`}).join("")}</div><div id="med"></div>`}
+   :`<div style="background:#0f0d0a;border-radius:8px;padding:8px"><b>${c.n}</b> <span class="sub">${esc(c.narration.slice(0,90))}…</span> <a href="#" class="sub" onclick="event.preventDefault();editMap(${c.n})">добавить вставку</a></div>`}).join("")}</div><div id="med"></div>`}
 async function editMap(n){const A=await api("/api/atlas"),m=P.script.scenes[n-1].map||{kind:"map",title:"",share:1,realms:[],neighbors:[],cities:[],route:[],army:"",count:""};
-  $("#med").innerHTML=`<h3>Карта сцены ${n}</h3><textarea id="sj" rows="14">${esc(JSON.stringify(m,null,1))}</textarea><div class="row" style="margin:8px 0"><button onclick="saveMap(${n})">Сохранить</button></div>
-  <p class="sub">share: доля сцены под карту (1 — вся). Земли: ${Object.entries(A.realms).map(([k,v])=>`<b>${k}</b> ${esc(v[2])}, ${esc(v[0])}`).join("; ")}.<br>Города: ${Object.entries(A.cities).map(([k,v])=>`<b>${k}</b> ${esc(v[1])}`).join(", ")}.<br>Схема боя: kind "battle", plan ${Object.entries(A.plans).map(([k,v])=>`<b>${k}</b> ${esc(v)}`).join(", ")}, winner, loser, river, insets.</p>`;$("#med").scrollIntoView()}
+  $("#med").innerHTML=`<h3>Вставка сцены ${n}</h3><textarea id="sj" rows="14">${esc(JSON.stringify(m,null,1))}</textarea><div class="row" style="margin:8px 0"><button onclick="saveMap(${n})">Сохранить</button></div>
+  <p class="sub">share: доля сцены под карту (1 — вся). Земли: ${Object.entries(A.realms).map(([k,v])=>`<b>${k}</b> ${esc(v[2])}, ${esc(v[0])}`).join("; ")}.<br>Города: ${Object.entries(A.cities).map(([k,v])=>`<b>${k}</b> ${esc(v[1])}`).join(", ")}.<br>Схема боя: kind "battle", plan ${Object.entries(A.plans).map(([k,v])=>`<b>${k}</b> ${esc(v)}`).join(", ")}, winner, loser, river, insets.<br>Цитата: kind "quote", text, author, source (обязательно), portrait [кадр, x, y, радиус]. Свиток: kind "scroll", title, lines (столбцы через |), image — кадр для фона.</p>`;$("#med").scrollIntoView()}
 async function saveMap(n){let m;try{m=JSON.parse($("#sj").value)}catch(e){return alert("Ошибка JSON: "+e.message)}
   try{await api(`/api/projects/${P.id}/maps/${n}`,{method:"PUT",body:JSON.stringify(m)})}catch(e){return alert(e.message)}await act(`maps/${n}/preview`)}
 async function dropMap(n){if(!confirm(`Убрать карту сцены ${n}?`))return;try{await api(`/api/projects/${P.id}/maps/${n}`,{method:"DELETE"})}catch(e){alert(e.message)}await refresh()}
@@ -259,12 +259,13 @@ function vVoice(){const sv=P.stale_voice||{};panel(`<h2>6. Озвучка</h2><p
   <span class="sub">Готово: ${P.audio_langs.map(l=>l+((sv[l]||[]).length?` (устарело ${sv[l].length})`:"")).join(", ")||"—"}</span></div>
   ${P.audio_langs.map(l=>`<div style="margin-top:10px"><span class="lbl">${l} · сцена 1</span><br><audio controls src="/files/${P.id}/audio/${l}/001.mp3?t=${P.updated}"></audio></div>`).join("")}`)}
 
-async function lookSet(){P.look={titles:$("#lkT").checked,subs:$("#lkS").checked,look:$("#lkL").checked,ambience:+$("#lkA").value,credits:$("#lkC").value};
+async function lookSet(){P.look={titles:$("#lkT").checked,subs:$("#lkS").checked,cards:$("#lkK").checked,look:$("#lkL").checked,ambience:+$("#lkA").value,credits:$("#lkC").value};
   try{await api(`/api/projects/${P.id}/look`,{method:"PUT",body:JSON.stringify(P.look)})}catch(e){alert(e.message)}}
 function vMontage(){const m=P.music,seo=P.seo||{},lk=P.look;panel(`<h2>7. Монтаж</h2><p class="sub">Планы каждой сцены (клип или кадр${CFG.ken_burns?" с движением камеры":""}) делят между собой реплику и переходят друг в друга наплывом → титры и звук клипов → склейка в 1080p → музыка с автоприглушением под голос → громкость по стандарту YouTube (−14 LUFS) → субтитры .srt и главы.</p>
   <div class="chips" style="margin:10px 0">
    <label><input type="checkbox" id="lkT" ${lk.titles?"checked":""} onchange="lookSet()"> название, главы и финальные титры</label>
    <label><input type="checkbox" id="lkS" ${lk.subs?"checked":""} onchange="lookSet()"> субтитры в кадре</label>
+   <label><input type="checkbox" id="lkK" ${lk.cards?"checked":""} onchange="lookSet()"> заставки глав</label>
    <label><input type="checkbox" id="lkL" ${lk.look?"checked":""} onchange="lookSet()"> киноцвет и зерно</label>
    <label>звук клипов под голосом <input type="range" id="lkA" min="0" max="0.6" step="0.05" value="${lk.ambience}" style="width:120px" onchange="lookSet()"></label></div>
   <label class="sub">Финальные титры, каждая строка отдельно (пусто — стандартные)<textarea id="lkC" rows="3" onchange="lookSet()">${esc(lk.credits)}</textarea></label>

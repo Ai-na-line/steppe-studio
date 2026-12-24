@@ -92,7 +92,7 @@ def arc_text(s, size, bend, fill, track):
     return arr(o)
 
 
-def paper(w, h, seed):
+def paper(w, h, seed, folds=True):
     r = np.random.default_rng(seed)
     up = lambda k: cv2.resize(r.random((h // k + 2, w // k + 2), np.float32), (w, h), interpolation=cv2.INTER_CUBIC)  # noqa: E731
     g = .7 * up(14) + .3 * r.random((h, w), np.float32)
@@ -102,7 +102,7 @@ def paper(w, h, seed):
     e = np.minimum.reduce([xx, w - 1 - xx, yy * 1.6, (h - 1 - yy) * 1.6]) - 3 - 5 * up(9)
     a[..., 3] = np.clip(e, 0, 1)
     a[..., :3] *= (1 - .45 * np.exp(-np.maximum(e, 0) / 11))[..., None]
-    for x0 in (h * .17, w - 1 - h * .17):
+    for x0 in (h * .17, w - 1 - h * .17) if folds else ():
         a[..., :3] *= (1 - .42 * np.exp(-((xx - x0) / (h * .055)) ** 2))[..., None]
     return Image.fromarray((np.clip(a, 0, 1) * 255).astype(np.uint8))
 
@@ -736,11 +736,12 @@ def sound(events, dur, path):
     a = t(2.2)
     bank = {"boom": [np.sin(2 * np.pi * (46 * a + 1.6 * (1 - np.exp(-a * 28)))) * np.exp(-a * 3)],
             "whoosh": [band(int(1.9 * SR), 150, 1500) * np.sin(np.pi * t(1.9) / 1.9) ** 2], "tick": [np.sin(2 * np.pi * 170 * t(.18)) * np.exp(-t(.18) * 34)],
+            "paper": [band(int(1.4 * SR), 900, 5200) * np.sin(np.pi * t(1.4) / 1.4) * (.45 + .55 * np.abs(np.sin(t(1.4) * 31 + 3 * np.sin(t(1.4) * 7))))],
             "hoof": [band(int(.07 * SR), 90, 900) * np.exp(-t(.07) * 60) * 2.4 for _ in range(6)],
             "arrow": [band(int(.22 * SR), 1800, 6000) * np.sin(np.pi * t(.22) / .22) ** 2 for _ in range(4)]}
     for kind, t0, v in events:
         s = bank[kind][int(r.integers(len(bank[kind])))] * v
-        i, p = int(max(0, t0) * SR), 0 if kind in ("boom", "whoosh") else r.uniform(-.7, .7)
+        i, p = int(max(0, t0) * SR), 0 if kind in ("boom", "whoosh", "paper") else r.uniform(-.7, .7)
         s = s[:max(0, N - i)]
         x[i:i + len(s), 0] += s * (1 - max(0, p))
         x[i:i + len(s), 1] += s * (1 + min(0, p))
@@ -755,7 +756,12 @@ def sound(events, dur, path):
 
 def scene(job):
     sp = job["spec"]
-    return (Battle if sp["kind"] == "battle" else MapScene)(sp, job["dur"], job["lang"], Path(job["images"]))
+    if sp["kind"] in ("map", "battle"):
+        make = Battle if sp["kind"] == "battle" else MapScene
+    else:
+        from .cards_draw import KINDS
+        make = KINDS[sp["kind"]]
+    return make(sp, job["dur"], job["lang"], Path(job["images"]))
 
 
 def main(job_path, out):
