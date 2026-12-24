@@ -24,10 +24,10 @@ from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from studio import cut, facts, llm, maps, shots, smart
+from studio import cut, facts, llm, maps, shots, smart, score
 from studio.llm import GEMINI_KEY, post_retry
 
-VERSION = "5.2"
+VERSION = "5.3"
 BASE = Path(__file__).parent
 ROOT_DATA = Path(os.getenv("DATA_DIR", BASE / "data"))
 DATA = ROOT_DATA / "projects"
@@ -1074,7 +1074,7 @@ def run_montage(pid: str, langs: list):
             seo = (p.get("seo") or {}).get(lang) or {}
             names = {c["chapter"]: c["title"] for c in seo.get("chapters", [])}
             title = s.get("title_ru") if lang == "ru" and s.get("title_ru") else s.get("title", "")
-            segs, durs, planned, shot_no, parts, chap = [], [], 0, 1, [], 0
+            segs, durs, planned, shot_no, parts, chap, moods = [], [], 0, 1, [], 0, []
             for i, sc in enumerate(scenes, 1):
                 audio = d / "audio" / lang / f"{i:03d}.mp3"
                 if not audio.exists():
@@ -1122,6 +1122,10 @@ def run_montage(pid: str, langs: list):
                 segs.append(seg)
                 durs.append(ffprobe_dur(seg) + card)
                 parts.append((lines[i - 1], durs[-1] - card))
+                kind = score.mood(sc, i == n)
+                if card:
+                    moods.append({"dur": card, "mood": kind, "chapter": True})
+                moods.append({"dur": durs[-1] - card, "mood": kind, "chapter": new and not card})
             tail = 0.0
             if lk.titles:
                 text = [x for x in lk.credits.splitlines() if x.strip()] or \
@@ -1144,11 +1148,16 @@ def run_montage(pid: str, langs: list):
             total = sum(durs) + tail
             mus = music_file(d, p)
             set_status(pid, "montage", "running", f"Монтаж {lang}: звук" + (" и музыка" if mus else ""))
+            own = not mus and lk.score and not (p.get("music") or {}).get("file")
+            if own:
+                set_status(pid, "montage", "running", f"Монтаж {lang}: сочиняю музыку")
+                mus = score.make(moods, total, work / "score.wav", seed=int(pid[:6], 16) if re.fullmatch("[0-9a-f]+", pid) else 7)
             if mus:
-                vol = float((p.get("music") or {}).get("volume", 0.25))
+                vol = lk.score_vol if own else float((p.get("music") or {}).get("volume", 0.25))
+                duck = "threshold=0.04:ratio=3:attack=40:release=900" if own else "threshold=0.03:ratio=10:attack=15:release=350"
                 fc = (f"[0:a]asplit=2[vo][sc];[1:a]aresample=48000,volume={vol:.2f},afade=t=in:d=2,"
                       f"afade=t=out:st={max(total - 4, 0):.2f}:d=4[m];"
-                      "[m][sc]sidechaincompress=threshold=0.03:ratio=10:attack=15:release=350[duck];"
+                      f"[m][sc]sidechaincompress={duck}[duck];"
                       f"[vo][duck]amix=inputs=2:duration=first:normalize=0,{LOUDNORM}[a]")
                 cmd = ["ffmpeg", "-y", "-v", "error", "-i", str(joined), "-stream_loop", "-1", "-i", str(mus),
                        "-filter_complex", fc, "-map", "0:v", "-map", "[a]"]
@@ -1710,6 +1719,8 @@ class LookReq(BaseModel):
     subs: bool = True                                 # субтитры прямо в кадре
     cards: bool = True                                # заставка перед каждой новой главой
     look: bool = True                                 # цвет, виньетка, зерно
+    score: bool = True                                # своя музыка под голосом, если свой трек не выбран
+    score_vol: float = Field(0.45, ge=0.05, le=1)
     ambience: float = Field(0.2, ge=0, le=1)          # звук самих клипов под голосом
     credits: str = Field("", max_length=400)          # строки финальных титров
 
@@ -1903,7 +1914,7 @@ def capcut_pack(pid: str, lang: str):
                           (f"seo_{lang}.txt", f"seo_{lang}.txt")):
             if (d / "output" / name).exists():
                 z.write(d / "output" / name, arc)
-        mus = music_file(d, p)
+        mus = music_file(d, p) or (work / "score.wav" if (work / "score.wav").exists() else None)
         if mus:
             z.write(mus, "music" + mus.suffix)
         z.writestr("README_CapCut.txt", CAPCUT_README.format(lang=lang))

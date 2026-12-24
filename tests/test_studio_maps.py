@@ -6,7 +6,7 @@ import cv2
 import numpy as np
 import pytest
 
-from studio import atlas, facts, maps, smart
+from studio import atlas, facts, maps, score, smart
 from tests.test_studio_v4 import fake_ask, png_bytes, studio  # noqa: F401
 
 # Что точно известно: какие города держава в этот год держала (да) и какие нет.
@@ -74,6 +74,20 @@ def test_chapter_card_is_drawn(tmp_path):
     from studio import maps_draw
     sc = maps_draw.scene({"spec": {"kind": "chapter", "title": "Forging an Army", "num": 2, "image": "none"}, "dur": 3.2, "lang": "en", "images": str(tmp_path)})
     assert np.abs(sc.frame(1.6).astype(int) - sc.frame(0)).mean() > 1 and sc.sounds()
+
+
+def test_score_follows_scenes(tmp_path):
+    import wave
+    assert score.mood({"narration": "A siege and a battle."}, False) == "tension" and score.mood({"narration": "Quiet grass."}, False) == "calm"
+    assert score.mood({"narration": "x", "map": {"kind": "battle"}}, True) == "battle" and score.mood({"narration": "x"}, True) == "final"
+    parts = [{"dur": 9, "mood": "calm", "chapter": True}, {"dur": 7, "mood": "battle"}, {"dur": 8, "mood": "tension", "chapter": True}, {"dur": 7, "mood": "final"}]
+    out = score.make(parts, 37, tmp_path / "s.wav")
+    with wave.open(str(out)) as w:
+        x = np.frombuffer(w.readframes(w.getnframes()), "<i2").reshape(-1, 2) / 32768
+    assert abs(len(x) / score.SR - 37) < .01 and .2 < np.abs(x).max() < .99
+    loud = [np.sqrt((x[k * score.SR:(k + 3) * score.SR] ** 2).mean()) for k in range(1, 34, 3)]
+    assert min(loud) > .02                                                   # без провалов в тишину
+    assert np.abs(np.diff(x[:, 0])).max() < .2                               # без щелчков на стыках
 
 
 @pytest.mark.parametrize("spec", [
@@ -222,6 +236,7 @@ def test_maps_and_history_to_video(studio, monkeypatch):  # noqa: F811
     out = tmp / "projects" / pid / "output"
     assert "wikipedia.org" in (out / "sources.txt").read_text("utf-8")
     assert abs(app.ffprobe_dur(out / "video_en.mp4") - (sum(p["timings"]["en"]) + 6)) < 0.5
+    assert (tmp / "projects" / pid / "work" / "en" / "score.wav").stat().st_size > 32000 * 4 * 10      # своя музыка подложена
     # в начале сцены 3 действительно схема боя (трава), а не чёрный кадр
     png = tmp / "f.png"
     subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", "3", "-i", str(tmp / "projects" / pid / "work" / "en" / "003.mp4"), "-frames:v", "1", str(png)], check=True)

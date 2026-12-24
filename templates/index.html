@@ -259,13 +259,15 @@ function vVoice(){const sv=P.stale_voice||{};panel(`<h2>6. Озвучка</h2><p
   <span class="sub">Готово: ${P.audio_langs.map(l=>l+((sv[l]||[]).length?` (устарело ${sv[l].length})`:"")).join(", ")||"—"}</span></div>
   ${P.audio_langs.map(l=>`<div style="margin-top:10px"><span class="lbl">${l} · сцена 1</span><br><audio controls src="/files/${P.id}/audio/${l}/001.mp3?t=${P.updated}"></audio></div>`).join("")}`)}
 
-async function lookSet(){P.look={titles:$("#lkT").checked,subs:$("#lkS").checked,cards:$("#lkK").checked,look:$("#lkL").checked,ambience:+$("#lkA").value,credits:$("#lkC").value};
+async function lookSet(){P.look={titles:$("#lkT").checked,subs:$("#lkS").checked,cards:$("#lkK").checked,score:$("#lkM").checked,score_vol:+$("#lkV").value,look:$("#lkL").checked,ambience:+$("#lkA").value,credits:$("#lkC").value};
   try{await api(`/api/projects/${P.id}/look`,{method:"PUT",body:JSON.stringify(P.look)})}catch(e){alert(e.message)}}
 function vMontage(){const m=P.music,seo=P.seo||{},lk=P.look;panel(`<h2>7. Монтаж</h2><p class="sub">Планы каждой сцены (клип или кадр${CFG.ken_burns?" с движением камеры":""}) делят между собой реплику и переходят друг в друга наплывом → титры и звук клипов → склейка в 1080p → музыка с автоприглушением под голос → громкость по стандарту YouTube (−14 LUFS) → субтитры .srt и главы.</p>
   <div class="chips" style="margin:10px 0">
    <label><input type="checkbox" id="lkT" ${lk.titles?"checked":""} onchange="lookSet()"> название, главы и финальные титры</label>
    <label><input type="checkbox" id="lkS" ${lk.subs?"checked":""} onchange="lookSet()"> субтитры в кадре</label>
    <label><input type="checkbox" id="lkK" ${lk.cards?"checked":""} onchange="lookSet()"> заставки глав</label>
+   <label><input type="checkbox" id="lkM" ${lk.score?"checked":""} onchange="lookSet()"> музыка под голосом</label>
+   <label>громкость музыки <input type="range" id="lkV" min="0.05" max="1" step="0.01" value="${lk.score_vol}" style="width:120px" onchange="lookSet()"></label>
    <label><input type="checkbox" id="lkL" ${lk.look?"checked":""} onchange="lookSet()"> киноцвет и зерно</label>
    <label>звук клипов под голосом <input type="range" id="lkA" min="0" max="0.6" step="0.05" value="${lk.ambience}" style="width:120px" onchange="lookSet()"></label></div>
   <label class="sub">Финальные титры, каждая строка отдельно (пусто — стандартные)<textarea id="lkC" rows="3" onchange="lookSet()">${esc(lk.credits)}</textarea></label>
@@ -279,7 +281,7 @@ function vMontage(){const m=P.music,seo=P.seo||{},lk=P.look;panel(`<h2>7. Мон
    ${seo[l]?`<a href="/files/${P.id}/output/seo_${l}.txt" download><button class="ghost">seo_${l}.txt</button></a>`:""}</div>
    ${seo[l]?`<div class="prompt" style="margin-top:8px"><b>${esc(seo[l].titles[0])}</b><br><span class="sub">${(seo[l].chapter_times||[]).map(c=>esc(c.time+" "+((seo[l].chapters.find(x=>x.chapter==c.chapter)||{}).title||c.chapter))).join(" · ")}</span><br>Превью: ${seo[l].thumbnail_text.map(esc).join(" / ")}</div>`:""}</div>`}).join("")}
   </div><div class="card"><h2>Фоновая музыка</h2>
-  <p class="sub">Трек играет под всем роликом и сам приглушается, когда говорит диктор. Загрузите свой (SUNO и т.п.) или возьмите готовый из Steppe Music.</p>
+  <p class="sub">Если трек не выбран, Studio сочиняет музыку сама под сцены ролика. Свой трек играет под всем роликом и сам приглушается, когда говорит диктор. Загрузите свой (SUNO и т.п.) или возьмите готовый из Steppe Music.</p>
   ${m?`<div class="row"><span>♫ ${esc(m.source)}</span><audio controls src="/files/${P.id}/music/${esc(m.file)}?t=${P.updated}"></audio>
    <label class="sub"><input type="checkbox" style="width:auto" ${m.enabled!==false?"checked":""} onchange="musicSet(this.checked)"> включена</label>
    <span class="sub">громкость</span><input type="range" min="0.05" max="0.6" step="0.01" value="${m.volume}" style="width:140px" onchange="musicSet(${m.enabled!==false},+this.value)">
