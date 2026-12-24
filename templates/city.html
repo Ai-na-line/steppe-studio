@@ -29,6 +29,7 @@ header{display:flex;align-items:center;gap:12px;padding:6px 0 12px}
 header h1{margin:0;font-size:clamp(20px,4.4vw,30px);line-height:1.05;font-weight:700}
 header h1 b{color:var(--gold);font-weight:700}
 .sub{font-size:13px;color:var(--mute)}
+.emb body{overflow:hidden}.emb .wrap{padding:0;max-width:none}.emb .wrap>:not(.city):not(style):not(script){display:none}.emb .city{height:100vh;min-height:0;border-radius:0}
 .tot{margin-left:auto;text-align:right}
 .tot .num{font-size:clamp(22px,5vw,38px);font-weight:700;line-height:1;white-space:nowrap}
 </style>
@@ -192,7 +193,7 @@ const AG=[['Скаут','поиск видео на YouTube'],['Историк',
 ['Художник','кадры Nano Banana'],['Диктор','перевод и озвучка'],['Монтажёр','сборка видео FFmpeg'],['Обложка','превью ролика'],['SEO','скоро']];
 const LM=['Абу-Даби Плаза','Пирамида','Библиотека','Хан Шатыр','Концертный зал','Нур Алем','Телебашня','Золотые башни','Триумф Астаны','Изумрудный квартал'];
 const COL=['#3b82f6','#8b5cf6','#ef8a5c','#18a35a','#2b6cff','#5ec8ff','#0ea5a5','#f2b33d','#ec6fa8','#2fd39a'];
-const SOON=[3,9];
+const SOON=[];
 const STAGES=[['search','Поиск',0],['summary','Сводка',1],['script','Сценарий',2],['images','Кадры',5],['scenes','Анимация',4],['voice','Озвучка',6],['montage','Монтаж',7]];
 const STN={done:'готово',running:'в работе',error:'ошибка',waiting:'ждёт',todo:'—'};
 let seed=7;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
@@ -371,8 +372,9 @@ return{
 }
 
 /* ---------- live data ---------- */
-let prev={},focus=null,pinned=null,runAgent=-1,firstLoad=true;
-const agentOf=(stage,msg)=>stage==='montage'&&/превью/i.test(msg||'')?8:STAGES.find(s=>s[0]===stage)[2];
+const Q=new URLSearchParams(location.search);if(Q.get('embed'))document.documentElement.classList.add('emb');
+let prev={},focus=null,pinned=Q.get('p'),runAgent=-1,firstLoad=true;
+const agentOf=(stage,msg='')=>stage==='montage'?(/превью/i.test(msg)?8:/seo/i.test(msg)?9:/оживляю/i.test(msg)?4:7):stage==='script'?(/редакт/i.test(msg)?3:/истори|факт|провер|сверя/i.test(msg)?1:2):STAGES.find(s=>s[0]===stage)[2];
 async function getJ(u){const r=await fetch(u,{cache:'no-store'});if(!r.ok)throw new Error(r.status);return r.json()}
 function stageList(p){$('ev').innerHTML=STAGES.map(([k,n,a])=>{const s=p.status[k]||{state:'todo'};return`<li class="${esc(s.state)}"><i></i><b>${n} · ${AG[a][0]}</b><small>${STN[s.state]||esc(s.state)}</small><p>${esc(s.msg||AG[a][1])}</p></li>`}).join('');$('evT').textContent='Этапы: '+p.name}
 function pipeList(l){$('pipe').innerHTML=l.length?l.map(p=>{const d=STAGES.filter(s=>p.status[s[0]]?.state==='done').length;return`<li><div class="hd"><b>${esc(p.name)}</b><span class="lbl" style="margin:0">${d}/7</span></div><div class="stg">${STAGES.map(s=>`<i class="${esc(p.status[s[0]]?.state||'')}"></i>`).join('')}</div></li>`}).join(''):'<li class="empty">Проектов пока нет. Создайте проект в студии.</li>'}

@@ -25,10 +25,10 @@ from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from studio import cut, facts, llm, maps, motion, shots, smart, score
+from studio import cut, facts, feed, llm, maps, motion, shots, smart, score
 from studio.llm import GEMINI_KEY, post_retry
 
-VERSION = "5.4"
+VERSION = "5.5"
 BASE = Path(__file__).parent
 ROOT_DATA = Path(os.getenv("DATA_DIR", BASE / "data"))
 DATA = ROOT_DATA / "projects"
@@ -419,7 +419,13 @@ async def make_image(prompt: str, ref_png: bytes | None = None) -> bytes:
     return await nano_banana(prompt, ref_png)
 
 
-async def yt_search(query: str, n: int = 25) -> list:
+def yt_ok(r: httpx.Response):
+    """Ошибка без адреса запроса: в нём ключ YouTube, а текст ошибки виден на экране."""
+    if r.status_code >= 400:
+        raise RuntimeError(f"YouTube ответил кодом {r.status_code}" + (": закончилась дневная квота или ключ не подходит" if r.status_code in (400, 403) else ""))
+
+
+async def yt_search(query: str, n: int = 25, days: int = 0) -> list:
     """Поиск + умная оценка: темп просмотров в день, «выброс» относительно подписчиков канала,
     вовлечённость. Шортсы уходят вниз — нам нужен образец длинного ролика."""
     if not YT_KEY:
@@ -428,9 +434,10 @@ async def yt_search(query: str, n: int = 25) -> list:
         s = await c.get(
             "https://www.googleapis.com/youtube/v3/search",
             params=dict(part="snippet", q=query, type="video", order="viewCount",
-                        maxResults=n, key=YT_KEY),
+                        maxResults=n, key=YT_KEY,
+                        **({"publishedAfter": time.strftime("%Y-%m-%dT00:00:00Z", time.gmtime(time.time() - days * 86400))} if days else {})),
         )
-        s.raise_for_status()
+        yt_ok(s)
         ids = [i["id"]["videoId"] for i in s.json().get("items", [])]
         if not ids:
             return []
@@ -438,7 +445,7 @@ async def yt_search(query: str, n: int = 25) -> list:
             "https://www.googleapis.com/youtube/v3/videos",
             params=dict(part="snippet,statistics,contentDetails", id=",".join(ids), key=YT_KEY),
         )
-        v.raise_for_status()
+        yt_ok(v)
         items = v.json().get("items", [])
         ch_ids = sorted({it["snippet"]["channelId"] for it in items})
         subs = {}
@@ -500,6 +507,11 @@ async def run_summary(pid: str):
         log(pid, f"Ошибка сводки: {e}")
 
 
+def angle_of(p: dict) -> str:
+    """Чей это ролик: у жанра из ленты свой угол, у истории и старых проектов — угол канала."""
+    return feed.ANGLES.get(p.get("genre")) or CHANNEL_ANGLE
+
+
 def _research(p: dict) -> str:
     return json.dumps(p.get("summary", {}), ensure_ascii=False, indent=1)
 
@@ -510,7 +522,7 @@ async def _review(pid: str, script: dict) -> tuple[dict, dict | None]:
     set_status(pid, "script", "running", f"{model_label('review')} редактирует и сверяет факты…")
     slim = {k: script[k] for k in ("title", "hook", "style_bible", "scenes")}
     review, meta = await llm.ask_json(
-        "review", smart.REVIEW_PROMPT.format(angle=CHANNEL_ANGLE, research=_research(p),
+        "review", smart.REVIEW_PROMPT.format(angle=angle_of(load(pid)), research=_research(p),
                                              script=json.dumps(slim, ensure_ascii=False, indent=1)),
         smart.REVIEW_SCHEMA, on_switch=lambda m: log(pid, m))
     track(pid, "редактура", meta)
@@ -527,7 +539,7 @@ async def run_script(pid: str, minutes: int, review: bool = True):
     p = load(pid)
     try:
         set_status(pid, "script", "running", f"{model_label('script')} пишет сценарий…")
-        prompt = smart.SCRIPT_PROMPT.format(angle=CHANNEL_ANGLE, minutes=minutes,
+        prompt = smart.SCRIPT_PROMPT.format(angle=angle_of(load(pid)), minutes=minutes,
                                             n_scenes=smart.scenes_for(minutes), research=_research(p))
         script, meta = await llm.ask_json("script", prompt, smart.SCRIPT_SCHEMA,
                                           on_switch=lambda m: log(pid, m))
@@ -569,7 +581,7 @@ async def run_storyboard(pid: str, per: int = 3, force: bool = False):
             set_status(pid, "script", "running", f"Раскадровка: сцены {k + 1}–{k + len(part)} из {len(todo)}")
             src = [{f: sc.get(f, "") for f in ("n", "narration", "image_prompt", "motion_prompt")} for sc in part]
             data, meta = await llm.ask_json("shots", shots.STORYBOARD_PROMPT.format(
-                angle=CHANNEL_ANGLE, per=per, extra=per - 1, style=s.get("style_bible", ""),
+                angle=angle_of(load(pid)), per=per, extra=per - 1, style=s.get("style_bible", ""),
                 scenes=json.dumps(src, ensure_ascii=False)), shots.STORYBOARD_SCHEMA, on_switch=lambda m: log(pid, m))
             track(pid, "раскадровка", meta)
             want = {sc["n"] for sc in part}
@@ -1237,7 +1249,7 @@ async def run_seo(pid: str, lang: str):
         names = list(dict.fromkeys(sc["chapter"] for sc in s["scenes"]))
         gist = " ".join(sc["narration"] for sc in s["scenes"])[:3000]
         seo, meta = await llm.ask_json("seo", smart.SEO_PROMPT.format(
-            angle=CHANNEL_ANGLE, lang=VOICES[lang][0], title=s["title"], description=s["description"],
+            angle=angle_of(load(pid)), lang=VOICES[lang][0], title=s["title"], description=s["description"],
             tags=", ".join(s["tags"]), chapters=json.dumps(names, ensure_ascii=False), gist=gist),
             smart.SEO_SCHEMA, on_switch=lambda m: log(pid, m))
         track(pid, f"SEO {lang}", meta)
@@ -1386,10 +1398,6 @@ class MusicSettings(BaseModel):
     enabled: bool = True
 
 
-class MusicPick(BaseModel):
-    key: str
-
-
 def check_langs(langs: list[str]):
     bad = [l for l in langs if l not in VOICES]
     if bad or not langs:
@@ -1431,7 +1439,8 @@ def config():
             "image_model": IMAGE_MODEL if IMAGE_PROVIDER != "hermes" else "Hermes → подписка ChatGPT",
             "image_provider": IMAGE_PROVIDER, "image_usd": IMAGE_PRICE_USD,
             "veo_model": VEO_MODEL, "veo_clip_usd": round(8 * VEO_PRICE_PER_SEC, 2),
-            "script_review": SCRIPT_REVIEW, "ken_burns": KEN_BURNS, "live": motion.ready()}
+            "script_review": SCRIPT_REVIEW, "ken_burns": KEN_BURNS, "live": motion.ready(),
+            "genres": {k: v[0] for k, v in feed.GENRES.items()}}
 
 
 @app.get("/api/projects")
@@ -1447,6 +1456,36 @@ def list_projects():
         row["spent_usd"] = round(sum(c.get("usd", 0) for c in p.get("costs", [])), 2)
         out.append(row)
     return sorted(out, key=lambda x: -(x["updated"] or 0))
+
+
+class TakeReq(BaseModel):
+    url: str
+    title: str = Field("", max_length=300)
+    genre: str = "history"
+
+
+@app.get("/api/feed")
+async def get_feed(genre: str = "history", force: bool = False):
+    if genre not in feed.GENRES:
+        raise HTTPException(404, "Нет такого жанра")
+    try:
+        return await feed.get(ROOT_DATA, genre, lambda q, days: yt_search(q, days=days), force)
+    except httpx.HTTPStatusError as e:         # в тексте этой ошибки есть адрес с ключом — наружу только код
+        raise HTTPException(502, f"YouTube не отдал список (код {e.response.status_code}). Попробуйте позже.")
+    except (httpx.HTTPError, RuntimeError) as e:
+        raise HTTPException(502, str(e) if isinstance(e, RuntimeError) else "YouTube не отвечает. Попробуйте позже.")
+
+
+@app.post("/api/take")
+def take_video(req: TakeReq):
+    """Ролик из ленты или по ссылке → новый проект, где образец уже выбран."""
+    if not re.match(r"^https?://(www\.|m\.)?(youtube\.com|youtu\.be)/", req.url.strip()):
+        raise HTTPException(400, "Нужна ссылка YouTube")
+    name = req.title.strip() or "Ролик по ссылке"
+    p = create_project(NewProject(name=name[:120], query=name[:200]))
+    mutate(p["id"], lambda x: x.update(genre=req.genre if req.genre in feed.GENRES else "history"))
+    pick(p["id"], PickVideo(url=req.url, title=req.title))
+    return load(p["id"])
 
 
 @app.post("/api/projects")
@@ -1882,22 +1921,6 @@ async def upload_music(pid: str, file: UploadFile = File(...)):
     return {"ok": True}
 
 
-@app.post("/api/projects/{pid}/music/pick")
-def pick_music(pid: str, req: MusicPick):
-    """Трек из Steppe Music (/music/) — уже отрендеренный на этом же сервере."""
-    d = pdir(pid)
-    if not re.fullmatch(r"[a-f0-9]{32}", req.key):
-        raise HTTPException(400, "bad key")
-    src = ROOT_DATA / "music" / f"{req.key}.mp3"
-    if not src.exists():
-        raise HTTPException(404, "Трек ещё не готов")
-    (d / "music").mkdir(exist_ok=True)
-    shutil.copyfile(src, d / "music" / "bed.mp3")
-    _set_music(pid, d, "bed.mp3", "Steppe Music")
-    log(pid, "Фоновая музыка: трек Steppe Music")
-    return {"ok": True}
-
-
 @app.put("/api/projects/{pid}/music")
 def music_settings(pid: str, req: MusicSettings):
     def f(p):
@@ -1975,5 +1998,4 @@ def flow_prompts(pid: str):
     path.write_text("\n".join(lines), "utf-8")
     return FileResponse(path, filename=f"flow_prompts_{pid}.txt")
 
-from soundlab.api import install as install_music
-install_music(app, DATA.parent)
+

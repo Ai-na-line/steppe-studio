@@ -1,5 +1,5 @@
 FROM python:3.12-slim
-RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg nodejs libfluidsynth3 timgm6mb-soundfont fonts-dejavu-core fonts-linuxlibertine fonts-noto-color-emoji libraqm0 && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core fonts-linuxlibertine fonts-noto-color-emoji libraqm0 && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 # Карта глубины для живых кадров: Depth Anything V2 Small, лицензия Apache 2.0, 27 МБ, версия закреплена и сверяется
 RUN mkdir -p /opt/models && python -c "import urllib.request as u; u.urlretrieve('https://huggingface.co/onnx-community/depth-anything-v2-small/resolve/4472b7362082ad9968fee890ca0f1e5aca36b93d/onnx/model_quantized.onnx','/opt/models/depth.onnx')" && echo "fcf51f1b230362b28690bb9d1809bf0431f29cad20534e3f589bd7285547f20d  /opt/models/depth.onnx" | sha256sum -c -

@@ -15,7 +15,7 @@ from .smart import INT, S, _obj, fp
 
 WIKI = "https://en.wikipedia.org"
 CONTACT = os.getenv("FACT_CONTACT", "").strip()     # Википедия просит контакт владельца программы: почта или адрес сайта
-AGENT = "SteppeStudioBot/5.4" + (f" ({CONTACT})" if CONTACT else "") + f" httpx/{httpx.__version__}"
+AGENT = "SteppeStudioBot/5.5" + (f" ({CONTACT})" if CONTACT else "") + f" httpx/{httpx.__version__}"
 PAUSE = 0.4
 VERDICTS = ["confirmed", "imprecise", "wrong", "not_found"]
 _L = {"type": "array", "items": S}

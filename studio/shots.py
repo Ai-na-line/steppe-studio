@@ -16,7 +16,7 @@ SHOT = _obj({"beat": S, "image_prompt": S, "motion_prompt": S, "sound": S})
 STORYBOARD_SCHEMA = _obj({"scenes": {"type": "array", "items": _obj({
     "n": INT, "sound": S, "shots": {"type": "array", "items": SHOT}})}})
 
-STORYBOARD_PROMPT = """Ты — режиссёр монтажа исторического документального канала: {angle}
+STORYBOARD_PROMPT = """Ты — режиссёр монтажа документального канала: {angle}
 Разверни каждую сцену в маленькую историю из {per} планов. План 1 уже есть (image_prompt и
 motion_prompt сцены) — его НЕ повторяй. Придумай ещё ровно {extra} план(а) на сцену.
 
