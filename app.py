@@ -1720,7 +1720,7 @@ class LookReq(BaseModel):
     cards: bool = True                                # заставка перед каждой новой главой
     look: bool = True                                 # цвет, виньетка, зерно
     score: bool = True                                # своя музыка под голосом, если свой трек не выбран
-    score_vol: float = Field(0.45, ge=0.05, le=1)
+    score_vol: float = Field(0.25, ge=0.05, le=1)
     ambience: float = Field(0.2, ge=0, le=1)          # звук самих клипов под голосом
     credits: str = Field("", max_length=400)          # строки финальных титров
 
