@@ -29,7 +29,7 @@ from pydantic import BaseModel, Field
 from studio import cite, cover, cut, facts, feed, helpers, llm, maps, motion, pack, publish, quality, shorts, shots, smart, score
 from studio.llm import GEMINI_KEY, post_retry
 
-VERSION = "5.12"
+VERSION = "5.12.1"
 BASE = Path(__file__).parent
 ROOT_DATA = Path(os.getenv("DATA_DIR", BASE / "data"))
 DATA = ROOT_DATA / "projects"
@@ -1394,7 +1394,8 @@ def run_montage(pid: str, langs: list):
                     ev += shots.srt_events(smart.make_srt([lines[i - 1]], [dur]))
                 if push.get(i) and dur > 3:
                     late, long = min(1.0, dur - 3), min(5.0, dur - .3)
-                    ev += shots.subscribe(late, lang, sec=long - late) if push[i] == "sub" else shots.ask(late, shots.question(seo, lang), long - late)
+                    y = shots.UNDER_LABEL if sc.get("map") else 130        # на карте в углу стоит её название
+                    ev += shots.subscribe(late, lang, y=y, sec=long - late) if push[i] == "sub" else shots.ask(late, shots.question(seo, lang), long - late, y)
                 name = ""
                 if ev:
                     name = f"{i:03d}.ass"

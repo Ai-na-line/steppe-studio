@@ -124,6 +124,8 @@ def test_question_and_button():
     for lang in shots.CTA:
         text = shots.ass(shots.subscribe(1, lang) + shots.ask(2, shots.question({}, lang)) + shots.outro(lang, ["A", "", "B"], "Q?", 14))
         assert text.count("Dialogue: 1,") == 5 + 2 + 3 + 5 and "A · B" in text
+    low = shots.ass(shots.ask(2, "Q?", y=shots.UNDER_LABEL) + shots.subscribe(1, "en", y=shots.UNDER_LABEL))      # на карте: ниже её названия
+    assert low.count(",215,") >= 4 and ",130," not in low
 
 
 def test_publish_flow(studio, tube):  # noqa: F811

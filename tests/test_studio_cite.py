@@ -108,7 +108,7 @@ def test_cite_api(studio, monkeypatch):  # noqa: F811
     assert c.post(u + "/accept", json={"note": "Loeb 1920, p. 165"}).status_code == 200
     assert not [x for x in c.get(f"/api/projects/{pid}").json()["fact_problems"] if x.get("cite")]
     q2 = {**Q, "narration": f"“{Q['text']}”"}
-    assert c.put(u.replace("/1", "/2"), json=q2).status_code == 400  # свиток не затираем
-    assert c.put(u.replace("/1", "/2"), json={**q2, "show": False}).status_code == 200
+    assert c.put(u.replace("/cite/1", "/cite/2"), json=q2).status_code == 400  # свиток не затираем
+    assert c.put(u.replace("/cite/1", "/cite/2"), json={**q2, "show": False}).status_code == 200
     assert c.delete(u).status_code == 200 and "map" not in c.get(f"/api/projects/{pid}").json()["script"]["scenes"][0]
     assert c.put(f"/api/projects/{pid}/cite/9", json=q2).status_code == 404

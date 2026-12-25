@@ -179,6 +179,9 @@ def _wide(text: str, size: int) -> int:
     return round(len(text) * size * .68)
 
 
+UNDER_LABEL = 215       # ниже названия карты, которое стоит в верхнем углу
+
+
 def subscribe(at: float, lang: str, x: int = 0, y: int = 130, sec: float = 5.0) -> list:
     """Кнопка выезжает справа, «нажимается», звонит колокольчик. Своя, без логотипа YouTube. x — центр; 0 — правый верхний угол."""
     word, done, *_ = CTA.get(lang, CTA["en"])
@@ -203,13 +206,13 @@ def subscribe(at: float, lang: str, x: int = 0, y: int = 130, sec: float = 5.0) 
     ]
 
 
-def ask(at: float, text: str, sec: float = 5.0) -> list:
-    """Вопрос зрителям в правом верхнем углу."""
+def ask(at: float, text: str, sec: float = 5.0, y: int = 130) -> list:
+    """Вопрос зрителям в правом верхнем углу; y — середина плашки по высоте."""
     text = _esc(text)
     size = 34 if len(text) <= 44 else 28
     w = min(_wide(text, size) + 40, 1300)
     x = 1920 - 70 - w // 2
-    go = rf"\an5\move({x + w + 200},130,{x},130,0,350)\fad(0,300)"
+    go = rf"\an5\move({x + w + 200},{y},{x},{y},0,350)\fad(0,300)"
     return [(at, at + sec, "Raw", "{" + go + rf"\bord2\shad0\3c{GOLD}\1c{INK}\1a&H28&\p1" + "}" + _box(w, 84, 22)),
             (at, at + sec, "Raw", "{" + go + rf"\bord0\shad0\fs{size}\1c{CREAM}" + "}" + text)]
 
