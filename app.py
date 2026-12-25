@@ -20,15 +20,15 @@ from pathlib import Path
 
 import edge_tts
 import httpx
-from fastapi import BackgroundTasks, FastAPI, File, HTTPException, UploadFile
+from fastapi import BackgroundTasks, FastAPI, File, Header, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from studio import cut, facts, feed, llm, maps, motion, quality, shots, smart, score
+from studio import cut, facts, feed, helpers, llm, maps, motion, quality, shots, smart, score
 from studio.llm import GEMINI_KEY, post_retry
 
-VERSION = "5.6"
+VERSION = "5.7"
 BASE = Path(__file__).parent
 ROOT_DATA = Path(os.getenv("DATA_DIR", BASE / "data"))
 DATA = ROOT_DATA / "projects"
@@ -85,7 +85,7 @@ ADMIN_PASS = os.getenv("ADMIN_PASS", "")
 @app.middleware("http")
 async def basic_auth(request, call_next):
     """Пароль на всю панель, включая файлы. Без ADMIN_PASS — открыто (только для локальной сети)."""
-    if ADMIN_PASS and request.url.path != "/healthz" and not request.url.path.startswith("/api/inbox/"):
+    if ADMIN_PASS and request.url.path != "/healthz" and not request.url.path.startswith(("/api/inbox/", "/api/helper/")):
         import base64
         import secrets
         from fastapi.responses import Response
@@ -1610,7 +1610,7 @@ def create_project(req: NewProject):
 def get_project(pid: str):
     p = load(pid)
     d = pdir(pid)
-    p["clips"] = sorted(f.name for f in (d / "clips").glob("*"))
+    p["clips"] = sorted(f.name for f in (d / "clips").glob("[0-9]*"))
     p["images"] = sorted(f.name for f in (d / "images").glob("*.png")) if (d / "images").exists() else []
     p["outputs"] = sorted(f.name for f in (d / "output").glob("video_*.mp4")) if (d / "output").exists() else []
     p["seo_files"] = sorted(f.name for f in (d / "output").glob("seo_*.txt")) if (d / "output").exists() else []
@@ -1786,6 +1786,101 @@ async def upload_media(pid: str, files: list[UploadFile] = File(...)):
         clips_status(pid)
         log(pid, "Загружено: " + ", ".join(x["key"] for x in placed))
     return {"placed": placed, "skipped": skipped}
+
+
+# ---------- помощники: раскладчик клипов на компьютере ----------
+# /api/helper/… открыт без пароля панели, но без ключа там можно только попросить доступ.
+CLIP_EXT, CLIP_MAX = (".mp4", ".mov", ".webm"), 500 * 1024 * 1024
+
+
+class HelperAsk(BaseModel):
+    name: str = Field(min_length=1, max_length=60)
+
+
+class HelperSecret(BaseModel):
+    secret: str = Field(min_length=20, max_length=100)
+
+
+def _helper(key: str) -> str:
+    name = helpers.who(ROOT_DATA, key)
+    if not name:
+        raise HTTPException(401, "Нет доступа: разрешите помощника в Studio")
+    return name
+
+
+@app.post("/api/helper/ask")
+def helper_ask(req: HelperAsk):
+    a = helpers.ask(req.name)
+    if not a:
+        raise HTTPException(429, "Слишком много просьб о доступе, попробуйте позже")
+    return a
+
+
+@app.post("/api/helper/claim")
+def helper_claim(req: HelperSecret):
+    return helpers.claim(ROOT_DATA, req.secret)
+
+
+@app.get("/api/helper/projects")
+def helper_projects(x_helper_key: str = Header("")):
+    _helper(x_helper_key)
+    return [{"id": p["id"], "name": p["name"]} for p in list_projects()]
+
+
+@app.put("/api/helper/projects/{pid}/clips/{name}")
+async def helper_clip(pid: str, name: str, request: Request, x_helper_key: str = Header("")):
+    """Новый клип от раскладчика (тело запроса — сам файл). Готовый клип никогда не заменяется."""
+    who, d = _helper(x_helper_key), pdir(pid)
+    key, ext = shots.file_key(name), Path(name).suffix.lower()
+    if ext not in CLIP_EXT:
+        raise HTTPException(400, "Нужен mp4, mov или webm")
+    check_key(pid, key or "")
+    if any(i == pid for i, _ in ACTIVE):
+        raise HTTPException(409, "В проекте идёт работа, попробуйте позже")
+    have = lambda: any((d / "clips").glob(f"{key}.*"))  # noqa: E731
+    if have():
+        return {"placed": False, "why": "в Studio уже есть клип этого плана"}
+    tmp, size = d / "clips" / f".{uuid.uuid4().hex}{ext}", 0
+    try:
+        with open(tmp, "wb") as f:
+            async for part in request.stream():
+                size += len(part)
+                if size > CLIP_MAX:
+                    raise HTTPException(413, "Файл больше 500 МБ")
+                await asyncio.to_thread(f.write, part)
+        if not (await asyncio.to_thread(cut.probe, tmp))["w"]:
+            raise HTTPException(400, "Видео не читается")
+        if have():
+            return {"placed": False, "why": "в Studio уже есть клип этого плана"}
+        os.replace(tmp, d / "clips" / f"{key}{ext}")
+    finally:
+        tmp.unlink(missing_ok=True)
+    clips_status(pid)
+    log(pid, f"Клип {key} прислал помощник: {who}")
+    return {"placed": True, "key": key}
+
+
+@app.get("/api/helpers")
+def helpers_list():
+    return helpers.listing(ROOT_DATA)
+
+
+class HelperAnswer(BaseModel):
+    allow: bool
+
+
+@app.post("/api/helpers/{hid}")
+def helper_answer(hid: str, req: HelperAnswer):
+    if not helpers.decide(hid, req.allow):
+        raise HTTPException(404, "Просьба устарела, помощник попросит снова")
+    return {"ok": True}
+
+
+@app.delete("/api/helpers/{hid}")
+def helper_drop(hid: str):
+    if not helpers.drop(ROOT_DATA, hid):
+        raise HTTPException(404, "Такого помощника нет")
+    return {"ok": True}
 
 
 class MapsReq(BaseModel):

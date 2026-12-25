@@ -96,7 +96,7 @@ def test_feed_skips_other_languages_and_heavy_modern_topics():
     ok = lambda t: feed.fits({"title": t, "seconds": 900, "is_short": False})
     for bad in ("भारत कैसे बना? | Full History of India Documentary", "Ancient Egypt Documentary in Hindi | Cleopatra Aur Rosetta Stone Ki Kahani",
                 "9/11 Minute by Minute As It Happened", "The Deadliest Mass Shooting in American History",
-                "History of Ganja | The 5,000 Year Old Truth About Cannabis", "Nazi Town, USA (2024) | Full Documentary", "How Hitler Became a DICTATOR? | Full Story"):
+                "History of Ganja | The 5,000 Year Old Truth About Cannabis", "Downfall of the Third Reich: UNCENSORED", "Nazi Town, USA (2024) | Full Documentary", "How Hitler Became a DICTATOR? | Full Story"):
         assert not ok(bad), bad
     for good in ("What Did People in Ancient Rome Actually Do All Day?", "How the Mongols Destroyed Baghdad: the Deadliest Siege",
                  "The ENTIRE History of India in 14 Minutes", "Как жили кочевники Великой степи", "Göktürks: Lords of the Steppe"):

@@ -17,11 +17,11 @@ ANGLES = {       # угол рассказа для жанров вне исто
     "science": "документальный канал о науке и космосе: сложное простыми словами, только подтверждённые факты.",
     "nature": "документальный канал о природе и животных: живые истории, точная биология.",
 }
-VERSION, MIN_SEC = 4, 240           # версия отбора: сменилась — старая лента не показывается
+VERSION, MIN_SEC = 5, 240           # версия отбора: сменилась — старая лента не показывается
 # названия латиницей, но ролик на языке, который зритель и команда не поймут
 OTHER_LANG = re.compile(r"(?i)\b(hindi|urdu|tamil|telugu|bangla|bengali|malayalam|kannada|marathi|punjabi|kahani|itihas|kaise|kyun|hai|aur)\b")
 # современные трагедии, преступления и наркотики: для канала не подходят, YouTube ограничивает на них рекламу
-HEAVY = re.compile(r"(?i)\b(9/11|mass shootings?|school shootings?|shooters?|terror(ist|ists|ism)?( attacks?)?|serial killers?|true crime|suicides?|rape|hitler|nazis?|holocaust|genocide|"
+HEAVY = re.compile(r"(?i)\b(9/11|mass shootings?|school shootings?|shooters?|terror(ist|ists|ism)?( attacks?)?|serial killers?|true crime|suicides?|rape|hitler|nazis?|third reich|holocaust|genocide|"
                    r"cannabis|marijuana|cocaine|heroin|porn\w*|epstein|теракт\w*|террорист\w*|маньяк\w*|самоубийств\w*|наркотик\w*|гитлер\w*|нацис\w*|холокост\w*|геноцид\w*)(?!\w)")
 TTL, DAYS = 12 * 3600, 120          # раз в сколько обновлять; за сколько последних дней искать
 
