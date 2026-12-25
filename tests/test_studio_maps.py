@@ -261,7 +261,7 @@ def test_maps_and_history_to_video(studio, monkeypatch):  # noqa: F811
     assert set(p["maps"]) == {"1", "3"}
     out = tmp / "projects" / pid / "output"
     assert "wikipedia.org" in (out / "sources.txt").read_text("utf-8")
-    assert abs(app.ffprobe_dur(out / "video_en.mp4") - (sum(p["timings"]["en"]) + 6)) < 0.5
+    assert abs(app.ffprobe_dur(out / "video_en.mp4") - (sum(p["timings"]["en"]) + 14)) < 0.5
     assert (tmp / "projects" / pid / "work" / "en" / "score.wav").stat().st_size > 32000 * 4 * 10      # своя музыка подложена
     # в начале сцены 3 действительно схема боя (трава), а не чёрный кадр
     png = tmp / "f.png"

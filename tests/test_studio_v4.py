@@ -141,7 +141,7 @@ async def fake_ask(task, prompt, schema, parts=None, on_switch=None):
     elif task == "seo" and schema is cover.HOOKS_SCHEMA:
         data = {"hooks": [{"text": f"The retreat was bait {i}", "accent": "bait", "scene": 1, "why": "поворот"} for i in range(4)]}
     elif task == "seo":
-        data = {"titles": ["T1", "T2"], "description": "desc", "tags": ["a"], "pinned_comment": "q?",
+        data = {"titles": ["T1", "T2"], "description": "desc", "tags": ["a"], "hashtags": ["Kalka", "history"], "pinned_comment": "q?",
                 "thumbnail_text": ["X"], "chapters": [{"chapter": c, "title": c + "!"} for c in
                                                        ("Intro", "March", "Battle", "Aftermath")]}
     llm.check(schema, data)
@@ -248,7 +248,7 @@ def test_full_pipeline(studio):
 
     p = c.get(f"/api/projects/{pid}").json()
     assert p["spent_usd"] > 0.3  # 7 кадров по $0.05 + вызовы моделей
-    assert c.get("/healthz").json()["version"] == "5.8"
+    assert c.get("/healthz").json()["version"] == "5.9"
     cfg = c.get("/api/config").json()
     assert cfg["keys"]["claude"] and cfg["labels"]["script"].startswith("Claude")
 

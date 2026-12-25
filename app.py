@@ -5,6 +5,7 @@
 (studio/llm.py). Озвучка — edge-tts, монтаж — FFmpeg. Автопилот проводит проект через все этапы.
 """
 import asyncio
+import calendar
 import inspect
 import json
 import math
@@ -25,10 +26,10 @@ from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from studio import cover, cut, facts, feed, helpers, llm, maps, motion, quality, shots, smart, score
+from studio import cover, cut, facts, feed, helpers, llm, maps, motion, publish, quality, shots, smart, score
 from studio.llm import GEMINI_KEY, post_retry
 
-VERSION = "5.8"
+VERSION = "5.9"
 BASE = Path(__file__).parent
 ROOT_DATA = Path(os.getenv("DATA_DIR", BASE / "data"))
 DATA = ROOT_DATA / "projects"
@@ -1052,7 +1053,7 @@ leave empty space on the {side} third for a big headline. Absolutely no text, le
 
 
 # ---------- перевод и озвучка ----------
-async def translate_lines(pid: str, lang: str, lines: list[str]) -> list[str]:
+async def translate_lines(pid: str, lang: str, lines: list[str], stage: str = "voice") -> list[str]:
     """Переводит только новые строки: кэш «английская строка → перевод» переживает правки
     сценария, так что после исправления одной сцены переводится одна строка, а не весь ролик."""
     cache = load(pid).get("tcache", {}).get(lang, {})
@@ -1062,7 +1063,7 @@ async def translate_lines(pid: str, lang: str, lines: list[str]) -> list[str]:
         if not items:
             return {}
         data, meta = await llm.ask_json("translate", smart.TRANSLATE_PROMPT.format(
-            lang=VOICES[lang][0], count=len(items), lines=json.dumps([x[1] for x in items], ensure_ascii=False)),
+            lang=publish.LANGS[lang][0], count=len(items), lines=json.dumps([x[1] for x in items], ensure_ascii=False)),
             smart.TRANSLATE_SCHEMA, on_switch=lambda m: log(pid, m))
         track(pid, f"перевод {lang}", meta)
         got = data["lines"]
@@ -1075,7 +1076,7 @@ async def translate_lines(pid: str, lang: str, lines: list[str]) -> list[str]:
         return a | await chunk(items[half:])
 
     for k in range(0, len(need), 40):
-        set_status(pid, "voice", "running", f"Перевод {VOICES[lang][0]}: {min(k + 40, len(need))}/{len(need)}")
+        set_status(pid, stage, "running", f"Перевод {publish.LANGS[lang][0]}: {min(k + 40, len(need))}/{len(need)}")
         done = await chunk(need[k:k + 40])
         mutate(pid, lambda p: p.setdefault("tcache", {}).setdefault(lang, {}).update(done))
     cache = load(pid)["tcache"].get(lang, {}) if need else cache
@@ -1229,6 +1230,8 @@ def run_montage(pid: str, langs: list):
             names = {c["chapter"]: c["title"] for c in seo.get("chapters", [])}
             title = s.get("title_ru") if lang == "ru" and s.get("title_ru") else s.get("title", "")
             segs, durs, planned, shot_no, parts, chap, moods = [], [], 0, 1, [], 0, []
+            # кнопка подписки после первой трети, вопрос зрителям ближе к концу
+            push = {} if not lk.cta or n < 4 else {round(n * .4): "sub", max(round(n * .4) + 1, round(n * .75)): "ask"}
             for i, sc in enumerate(scenes, 1):
                 audio = d / "audio" / lang / f"{i:03d}.mp3"
                 if not audio.exists():
@@ -1273,6 +1276,9 @@ def run_montage(pid: str, langs: list):
                     ev.append((0.5, min(4.0, dur - 0.2), "Chapter", name))
                 if lk.subs:
                     ev += shots.srt_events(smart.make_srt([lines[i - 1]], [dur]))
+                if push.get(i) and dur > 3:
+                    late, long = min(1.0, dur - 3), min(5.0, dur - .3)
+                    ev += shots.subscribe(late, lang, sec=long - late) if push[i] == "sub" else shots.ask(late, shots.question(seo, lang), long - late)
                 name = ""
                 if ev:
                     name = f"{i:03d}.ass"
@@ -1293,10 +1299,12 @@ def run_montage(pid: str, langs: list):
             if lk.titles:
                 text = [x for x in lk.credits.splitlines() if x.strip()] or \
                     ["Steppe Chronicles", "", "Visuals and narration created with AI"]
-                (work / "end.ass").write_text(shots.ass([(0.4, 5.6, "End", text)]), "utf-8")
+                end = 14.0 if lk.cta else 6.0        # под конечную заставку YouTube нужно от 5 до 20 секунд
+                (work / "end.ass").write_text(shots.ass(shots.outro(lang, text, shots.question(seo, lang), end) if lk.cta
+                                                        else [(0.4, 5.6, "End", text)]), "utf-8")
                 pic = next((m for m in reversed(media[-1]) if m.suffix.lower() in cut.IMG), None) or \
                     next(iter(sorted((d / "images").glob("*.png"), reverse=True)), None)
-                run_ff(cut.end_cmd(pic, work / "end.mp4", "end.ass"), "финальные титры", cwd=work)
+                run_ff(cut.end_cmd(pic, work / "end.mp4", "end.ass", end), "финальные титры", cwd=work)
                 segs.append(work / "end.mp4")
                 tail = ffprobe_dur(work / "end.mp4")
             lst = work / "list.txt"
@@ -1336,6 +1344,7 @@ def run_montage(pid: str, langs: list):
             def f(p):
                 p.setdefault("timings", {})[lang] = durs
                 p.setdefault("chapters", {})[lang] = chs
+                p.setdefault("cues", {})[lang] = [[bool(t), round(x, 3)] for t, x in parts]     # для субтитров на других языках
             mutate(pid, f)
             log(pid, f"Видео {lang} собрано ({ffprobe_dur(final):.0f} сек, планов {planned}), субтитры и {len(chs)} глав готовы")
         set_status(pid, "montage", "done", ", ".join(langs))
@@ -1369,6 +1378,110 @@ async def run_seo(pid: str, lang: str):
     except Exception as e:
         set_status(pid, "montage", "error", str(e))
         log(pid, f"Ошибка SEO: {e}")
+
+
+# ---------- публикация на YouTube ----------
+async def pack_langs(pid: str, lang: str, others: list[str]):
+    """Название, описание, главы и субтитры на других языках. Уже переведённые строки берутся из кэша."""
+    p = load(pid)
+    s, seo, chs = p["script"], p["seo"][lang], (p.get("chapters") or {}).get(lang) or []
+    base, out = publish.pieces(seo, chs, lang), pdir(pid) / "output"
+    lines = p.get("narration", {}).get(lang) or [sc["narration"] for sc in s["scenes"]]
+    cues = p["cues"][lang]
+    marks = publish.hashtags(seo.get("hashtags") or [])
+    sources = (out / "sources.txt").read_text("utf-8") if (out / "sources.txt").exists() else ""
+
+    def subs(texts):
+        it = iter(texts)
+        return smart.make_srt([next(it) if spoken else "" for spoken, _ in cues], [d for _, d in cues])
+    texts, srt = {lang: {"title": base["title"], "description": publish.description(base, chs, marks, sources), "ask": base["ask"]}}, {lang: subs(lines)}
+    for o in others:
+        if o == lang:
+            continue
+        got = await translate_lines(pid, o, publish.flat(base) + lines, "montage")
+        loc = publish.unflat(got[:len(got) - len(lines)], base)
+        texts[o] = {"title": loc["title"], "description": publish.description(loc, chs, marks, sources), "ask": loc["ask"]}
+        srt[o] = subs(got[len(got) - len(lines):])
+    for o, t in srt.items():
+        (out / f"subs_{lang}_{o}.srt").write_text(t, "utf-8")
+    return texts, srt
+
+
+def _tube(pid: str, **kw):
+    mutate(pid, lambda p: p.setdefault("youtube", {}).update(kw))
+
+
+def send_to_youtube(pid: str, req, texts: dict, srt: dict):
+    p, out = load(pid), pdir(pid) / "output"
+    y, lang = p.get("youtube") or {}, req.lang
+    say = lambda m: set_status(pid, "montage", "running", "YouTube: " + m)  # noqa: E731
+    tube, warn = publish.Tube(ROOT_DATA), []
+    local = {o: {k: t[k] for k in ("title", "description")} for o, t in texts.items() if o != lang}
+    meta = publish.body(texts[lang]["title"], texts[lang]["description"], publish.tags(p["seo"][lang]["tags"]), lang, local, req.privacy, req.at, req.ai)
+    vid = y.get("id")
+    if vid:
+        now = tube.privacy(vid)
+        if not now:
+            raise RuntimeError("этого ролика на YouTube больше нет. Нажмите «Забыть загрузку», чтобы отправить заново")
+        say("обновляю тексты")
+        # видимость уже загруженного ролика не трогаем: ею управляет человек в YouTube Studio
+        meta["status"].pop("publishAt", None)
+        meta["status"].update({k: now[k] for k in ("privacyStatus", "publishAt") if now.get(k)})
+        tube.update(vid, meta)
+    else:
+        say("загружаю видео")
+        vid = tube.video(meta, out / f"video_{lang}.mp4", lambda pct: say(f"загружаю видео, {pct}%"))
+        _tube(pid, id=vid, lang=lang, privacy=req.privacy, at=req.at, t=time.time(), subs={}, comment="")
+        log(pid, f"Ролик загружен на YouTube: https://youtu.be/{vid}")
+    c = (p.get("covers") or {}).get(lang)
+    jpg = out / c["items"][c["pick"]]["file"] if c else None
+    if jpg and jpg.exists():
+        say("ставлю обложку")
+        try:
+            tube.cover(vid, jpg)
+        except publish.Refused as e:
+            warn.append(f"обложка не встала ({e}). Канал нужно подтвердить по телефону: youtube.com/verify")
+    for o, t in srt.items():
+        sent = (load(pid)["youtube"].get("subs") or {})
+        if o in sent:
+            continue
+        say(f"субтитры, {publish.LANGS[o][1]}")
+        try:
+            tube.subs(vid, o, t)
+        except publish.Refused as e:
+            warn.append(f"субтитры {o}: {e}")
+            if e.reason == "quotaExceeded":
+                break
+            continue
+        mutate(pid, lambda p: p["youtube"].setdefault("subs", {}).__setitem__(o, smart.fp(t)))
+    if not load(pid)["youtube"].get("comment") and texts[lang]["ask"] and (tube.privacy(vid) or {}).get("privacyStatus") in ("public", "unlisted"):
+        say("пишу вопрос зрителям")
+        try:
+            _tube(pid, comment=tube.comment(vid, texts[lang]["ask"]))
+        except publish.Refused as e:
+            warn.append(f"комментарий: {e}")
+    _tube(pid, warn=warn)
+    return vid, warn
+
+
+async def run_publish(pid: str, req):
+    try:
+        if not (load(pid).get("seo") or {}).get(req.lang):
+            await run_seo(pid, req.lang)
+            if load(pid)["status"]["montage"]["state"] == "error":
+                return
+        texts, srt = await pack_langs(pid, req.lang, req.langs)
+        if req.dry:
+            _tube(pid, preview=texts)
+            set_status(pid, "montage", "done", f"тексты и субтитры готовы: {len(srt)} языков")
+            return log(pid, f"Публикация подготовлена на языках: {', '.join(srt)}")
+        vid, warn = await asyncio.to_thread(send_to_youtube, pid, req, texts, srt)
+        set_status(pid, "montage", "done", "ролик на YouTube" + (f", замечаний: {len(warn)}" if warn else ""))
+        for w in warn:
+            log(pid, "YouTube: " + w)
+    except Exception as e:
+        set_status(pid, "montage", "error", f"YouTube: {e}")
+        log(pid, f"Ошибка публикации: {e}")
 
 
 # ---------- автопилот ----------
@@ -1577,7 +1690,8 @@ def config():
             "image_provider": IMAGE_PROVIDER, "image_usd": IMAGE_PRICE_USD,
             "veo_model": VEO_MODEL, "veo_clip_usd": round(8 * VEO_PRICE_PER_SEC, 2),
             "script_review": SCRIPT_REVIEW, "ken_burns": KEN_BURNS, "live": motion.ready(),
-            "genres": {k: v[0] for k, v in feed.GENRES.items()}, "cover_styles": {k: v["name"] for k, v in cover.STYLES.items()}}
+            "genres": {k: v[0] for k, v in feed.GENRES.items()}, "cover_styles": {k: v["name"] for k, v in cover.STYLES.items()},
+            "tube_langs": {k: v[1] for k, v in publish.LANGS.items()}}
 
 
 @app.get("/api/projects")
@@ -2028,6 +2142,7 @@ def flow_queue(pid: str):
 
 class LookReq(BaseModel):
     titles: bool = True                               # название, главы, финальные титры
+    cta: bool = True                                  # «Подписаться», колокольчик и вопрос зрителям
     subs: bool = True                                 # субтитры прямо в кадре
     cards: bool = True                                # заставка перед каждой новой главой
     motion: bool = True                               # живые кадры: объём, небо, огонь, снег
@@ -2182,6 +2297,99 @@ def seo(pid: str, lang: str, bg: BackgroundTasks):
     if not llm.providers_for("seo"):
         raise HTTPException(400, "Нет ключа ни Claude, ни Gemini")
     launch(bg, pid, "montage", run_seo, lang, msg="SEO в очереди")
+    return {"ok": True}
+
+
+class PublishReq(BaseModel):
+    lang: str = "en"
+    langs: list[str] = []                 # на какие языки перевести название, описание и субтитры
+    privacy: str = Field("private", pattern="^(private|unlisted|public|schedule)$")
+    at: str = ""                          # время выхода, UTC: 2027-01-05T17:00:00Z
+    ai: bool = True                       # пометка «созданный или изменённый контент»
+    dry: bool = False                     # только подготовить тексты, ничего не отправлять
+
+
+@app.post("/api/projects/{pid}/publish")
+def publish_video(pid: str, req: PublishReq, bg: BackgroundTasks):
+    p = load(pid)
+    check_langs([req.lang])
+    bad = [x for x in req.langs if x not in publish.LANGS]
+    if bad:
+        raise HTTPException(400, f"Неизвестные языки: {bad}")
+    if not (pdir(pid) / "output" / f"video_{req.lang}.mp4").exists():
+        raise HTTPException(400, "Сначала соберите видео на этом языке")
+    if not (p.get("cues") or {}).get(req.lang):
+        raise HTTPException(400, "Видео собрано старой версией Studio. Соберите его ещё раз, чтобы субтитры совпали по времени")
+    if not llm.providers_for("seo"):
+        raise HTTPException(400, "Нет ключа ни Claude, ни Gemini")
+    if not req.dry:
+        if FACT_GATE and facts.problems(p["script"], p.get("facts")):
+            raise HTTPException(400, "Не все факты сверены с источниками. Откройте «Проверка истории»")
+        if not publish.state(ROOT_DATA)["channel"]:
+            raise HTTPException(400, "Сначала подключите канал YouTube")
+        if req.privacy == "schedule":
+            try:
+                t = calendar.timegm(time.strptime(req.at, "%Y-%m-%dT%H:%M:%SZ"))
+            except ValueError:
+                raise HTTPException(400, "Выберите день и время выхода")
+            if t < time.time() + 900:
+                raise HTTPException(400, "Время выхода должно быть хотя бы на 15 минут позже текущего")
+    launch(bg, pid, "montage", run_publish, req, msg="публикация в очереди")
+    return {"ok": True}
+
+
+@app.delete("/api/projects/{pid}/publish")
+def forget_video(pid: str):
+    """Забыть загрузку, чтобы отправить ролик заново. На самом YouTube ничего не удаляется."""
+    if (pid, "montage") in ACTIVE:
+        raise HTTPException(409, "Дождитесь конца публикации")
+    mutate(pid, lambda p: p.pop("youtube", None))
+    return {"ok": True}
+
+
+class TubeClient(BaseModel):
+    client_id: str = Field(min_length=20, max_length=200)
+    client_secret: str = Field(min_length=10, max_length=200)
+
+
+class TubeBack(BaseModel):
+    address: str = Field(min_length=10, max_length=3000)
+
+
+def _tube_call(fn, *a):
+    try:
+        return fn(ROOT_DATA, *a)
+    except publish.Refused as e:
+        raise HTTPException(400, str(e))
+    except httpx.HTTPError:
+        raise HTTPException(502, "Google не отвечает. Попробуйте ещё раз.")
+
+
+@app.get("/api/youtube")
+def tube_state():
+    return publish.state(ROOT_DATA)
+
+
+@app.put("/api/youtube/client")
+def tube_client(req: TubeClient):
+    publish.save(ROOT_DATA, {"client_id": req.client_id.strip(), "client_secret": req.client_secret.strip()})
+    return {"ok": True}
+
+
+@app.post("/api/youtube/start")
+def tube_start():
+    return {"url": _tube_call(publish.start)}
+
+
+@app.post("/api/youtube/finish")
+def tube_finish(req: TubeBack):
+    return _tube_call(publish.finish, req.address)
+
+
+@app.delete("/api/youtube")
+def tube_off():
+    d = publish.load(ROOT_DATA)
+    publish.save(ROOT_DATA, {k: d[k] for k in ("client_id", "client_secret") if k in d})
     return {"ok": True}
 
 

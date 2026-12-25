@@ -144,10 +144,87 @@ def ass(events: list) -> str:
     """events: (начало, конец, стиль, текст или список строк)."""
     rows = []
     for a, b, style, text in events:
+        if style == "Raw":                       # готовая разметка: плашка «Подписаться»
+            rows.append(f"Dialogue: 1,{_t(a)},{_t(b)},Sub,,0,0,0,,{text}")
+            continue
         body = r"\N".join(_esc(x) for x in (text if isinstance(text, list) else [text]))
         fade = "" if style == "Sub" else r"{\fad(500,500)}"
         rows.append(f"Dialogue: 0,{_t(a)},{_t(b)},{style},,0,0,0,,{fade}{body}")
     return ASS_HEAD + "\n".join(rows) + "\n"
+
+
+# ---------- призыв подписаться ----------
+CTA = {  # язык: (кнопка, после нажатия, просьба о комментарии, строка в конце)
+    "en": ("SUBSCRIBE", "SUBSCRIBED", "Your view? Write it in the comments", "Subscribe and hit the bell for the next story"),
+    "ru": ("ПОДПИСАТЬСЯ", "ВЫ ПОДПИСАНЫ", "А как думаете вы? Напишите в комментариях", "Подпишитесь и нажмите на колокольчик"),
+    "kk": ("ЖАЗЫЛУ", "ЖАЗЫЛДЫҢЫЗ", "Сіз қалай ойлайсыз? Пікір жазыңыз", "Жазылып, қоңырауды басыңыз"),
+    "tr": ("ABONE OL", "ABONE OLUNDU", "Siz ne düşünüyorsunuz? Yorumlara yazın", "Abone olun ve zile dokunun"),
+    "es": ("SUSCRÍBETE", "SUSCRITO", "¿Qué opinas? Escríbelo en los comentarios", "Suscríbete y activa la campana"),
+    "hu": ("FELIRATKOZÁS", "FELIRATKOZVA", "Mit gondolsz? Írd meg kommentben", "Iratkozz fel, és kapcsold be a csengőt"),
+}
+BELL = ("m 24 2 b 21 2 20 4 20 7 b 12 9 9 16 9 24 l 9 34 l 4 40 l 44 40 l 39 34 l 39 24 b 39 16 36 9 28 7 b 28 4 27 2 24 2 "
+        "m 18 43 b 18 47 21 49 24 49 b 27 49 30 47 30 43 l 18 43")
+GOLD, INK, CREAM = "&H1ECDFF&", "&H14100C&", "&HE6F0F5&"          # цвета ASS: синий, зелёный, красный
+
+
+def _box(w: int, h: int, r: int) -> str:
+    k = r * .45
+    return (f"m {r} 0 l {w - r} 0 b {w - k:.0f} 0 {w} {k:.0f} {w} {r} l {w} {h - r} b {w} {h - k:.0f} {w - k:.0f} {h} {w - r} {h} "
+            f"l {r} {h} b {k:.0f} {h} 0 {h - k:.0f} 0 {h - r} l 0 {r} b 0 {k:.0f} {k:.0f} 0 {r} 0")
+
+
+def _wide(text: str, size: int) -> int:
+    return round(len(text) * size * .68)
+
+
+def subscribe(at: float, lang: str, x: int = 0, y: int = 130, sec: float = 5.0) -> list:
+    """Кнопка выезжает справа, «нажимается», звонит колокольчик. Своя, без логотипа YouTube. x — центр; 0 — правый верхний угол."""
+    word, done, *_ = CTA.get(lang, CTA["en"])
+    bw = max(_wide(word, 36), _wide(done, 36)) + 60
+    w = bw + 110
+    x = x or 1920 - 70 - w // 2
+    end, tap = at + sec, 1500
+    go = lambda dx: rf"\an5\move({x + dx + w + 200},{y},{x + dx},{y},0,350)\fad(0,300)"      # noqa: E731
+    off = r"\bord0\shad0"
+    btn, bell = (bw - w) // 2 + 16, w // 2 - 52
+    press = rf"\t({tap},{tap + 110},\fscx92\fscy92)\t({tap + 110},{tap + 260},\fscx100\fscy100)"
+    ring = "".join(rf"\t({tap + 300 + i * 90},{tap + 390 + i * 90},\frz{a})" for i, a in enumerate((18, -16, 13, -10, 6, 0)))
+    row = lambda a, b, tags, body: (a, b, "Raw", "{" + tags + "}" + body)      # noqa: E731
+    t = at + tap / 1000 + .18
+    still = rf"\an5\pos({x + btn},{y})"
+    return [
+        row(at, end, go(0) + rf"\bord2\shad0\3c{GOLD}\1c{INK}\1a&H28&\p1", _box(w, 92, 24)),
+        row(at, end, go(btn) + off + rf"\1c{GOLD}{press}\t({tap + 110},{tap + 300},\1c&HC8D2D7&)\p1", _box(bw, 64, 16)),
+        row(at, t, go(btn).replace(r"\fad(0,300)", "") + off + rf"\b1\fs36\1c{INK}{press}", _esc(word)),
+        row(t, end, still + r"\fad(0,300)" + off + rf"\b1\fs36\1c{INK}", _esc(done)),
+        row(at, end, go(bell) + off + rf"\1c{GOLD}{ring}\p1", BELL),
+    ]
+
+
+def ask(at: float, text: str, sec: float = 5.0) -> list:
+    """Вопрос зрителям в правом верхнем углу."""
+    text = _esc(text)
+    size = 34 if len(text) <= 44 else 28
+    w = min(_wide(text, size) + 40, 1300)
+    x = 1920 - 70 - w // 2
+    go = rf"\an5\move({x + w + 200},130,{x},130,0,350)\fad(0,300)"
+    return [(at, at + sec, "Raw", "{" + go + rf"\bord2\shad0\3c{GOLD}\1c{INK}\1a&H28&\p1" + "}" + _box(w, 84, 22)),
+            (at, at + sec, "Raw", "{" + go + rf"\bord0\shad0\fs{size}\1c{CREAM}" + "}" + text)]
+
+
+def question(seo: dict, lang: str) -> str:
+    """Короткий вопрос из закреплённого комментария; длинный не поместится, тогда общий."""
+    m = re.search(r"[^.!?\n]*\?", (seo or {}).get("pinned_comment") or "")
+    q = m[0].strip() if m else ""
+    return q if 10 <= len(q) <= 64 else CTA.get(lang, CTA["en"])[2]
+
+
+def outro(lang: str, credits: list, ask_text: str, sec: float) -> list:
+    """Конец ролика: вопрос и кнопка сверху, середина пустая под подсказки YouTube, титры снизу."""
+    say = lambda y, size, col, text: (0.3, sec - .3, "Raw", "{" + rf"\an5\pos(960,{y})\fad(500,500)\bord2\shad0\fs{size}\1c{col}" + "}" + _esc(text))  # noqa: E731
+    small = " · ".join(_esc(x) for x in credits if x.strip())
+    return [say(110, 50, CREAM, ask_text), say(178, 32, GOLD, CTA.get(lang, CTA["en"])[3]),
+            say(1010, 26 if len(small) < 110 else 20, CREAM, small)] + subscribe(0.6, lang, 960, 262, sec - 1.0)
 
 
 def srt_events(srt: str) -> list:

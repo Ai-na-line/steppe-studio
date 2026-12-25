@@ -99,7 +99,7 @@ def test_storyboard_to_video(studio, monkeypatch):  # noqa: F811
     assert p["status"]["montage"]["state"] == "done", p["status"]["montage"]
     assert "планов 12" in "\n".join(p["log"])  # 5,85 с на сцену: помещается два плана из трёх
     vid = tmp / "projects" / pid / "output" / "video_en.mp4"
-    assert abs(app.ffprobe_dur(vid) - (sum(p["timings"]["en"]) + 6)) < 0.5
+    assert abs(app.ffprobe_dur(vid) - (sum(p["timings"]["en"]) + 14)) < 0.5
     work = tmp / "projects" / pid / "work" / "en"
     assert "Канал" in (work / "end.ass").read_text("utf-8") and "Title" in (work / "001.ass").read_text("utf-8")
 

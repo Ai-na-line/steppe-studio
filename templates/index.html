@@ -131,7 +131,7 @@ function officeToggle(){localStorage.office=localStorage.office=="1"?"0":"1";off
 /* Команда: каждый агент — настоящий этап программы, состояние берётся из проекта */
 function team(){const S=P.status,s=P.script,sc=S.script,mo=S.montage,msg=x=>x.msg||"",run=x=>x.state=="running",ap=(P.autopilot&&P.autopilot.state=="running"&&P.autopilot.msg)||"";
   const who=!run(sc)?"":/раскадров/i.test(msg(sc))?"director":/карт/i.test(msg(sc))?"director":/редакт/i.test(msg(sc))?"chief":/истори|факт|источник|провер|сверя|реплик/i.test(msg(sc)+(/факт/.test(ap)?ap:""))?"historian":"writer";
-  const mw=!run(mo)?"":/превью/i.test(msg(mo))?"cover":/seo/i.test(msg(mo)+ap)?"seo":/музык/i.test(msg(mo))&&!/звук/.test(msg(mo))?"music":/оживляю/.test(msg(mo))?"anim":"editor";
+  const mw=!run(mo)?"":/YouTube:|публикац|^Перевод/i.test(msg(mo))?"tube":/превью/i.test(msg(mo))?"cover":/seo/i.test(msg(mo)+ap)?"seo":/музык/i.test(msg(mo))&&!/звук/.test(msg(mo))?"music":/оживляю/.test(msg(mo))?"anim":"editor";
   const plan=allShots(),im=plan.filter(h=>fileOf(P.images,h.key)).length,cl=plan.filter(h=>fileOf(P.clips,h.key)).length,maps=s?s.scenes.filter(c=>c.map).length:0,bad=(P.fact_problems||[]).length,out=P.outputs.length;
   const A=(id,name,job,v,done,txt,now,m,you)=>({id,name,job,v,st:now?"run":you?"you":done?"done":"",txt:now?m:done||you?txt:job});
   const L=[A("scout","Скаут","ищет ролик-образец","search",P.video,P.video&&(P.video.title||"образец выбран"),run(S.search),msg(S.search)),
@@ -147,7 +147,8 @@ function team(){const S=P.status,s=P.script,sc=S.script,mo=S.montage,msg=x=>x.ms
    A("music","Композитор","сочиняет музыку","montage",out&&(P.look.score||P.music),"музыка в ролике",mw=="music",msg(mo)),
    A("editor","Монтажёр","собирает видео со звуком и титрами","montage",out,`готово видео: ${out}`,mw=="editor",msg(mo)),
    A("cover","Оформитель","делает обложку","montage",P.has_thumb,"обложка готова",mw=="cover",msg(mo)),
-   A("seo","SEO","название, описание, теги","montage",P.seo_files.length,"тексты для YouTube готовы",mw=="seo",msg(mo))];
+   A("seo","SEO","название, описание, теги","montage",P.seo_files.length,"тексты для YouTube готовы",mw=="seo",msg(mo)),
+   A("tube","Публикатор","переводит и отправляет на YouTube","publish",P.youtube&&P.youtube.id,"ролик на YouTube",mw=="tube",msg(mo))];
   const own={search:"scout",summary:"analyst",script:"writer",images:"artist",scenes:"anim",voice:"voice",montage:"editor"};
   for(const k in own)if(S[k].state=="error"){const a=L.find(x=>x.id==own[k]);a.st="err";a.txt=msg(S[k])}
   return L}
@@ -182,7 +183,7 @@ function render(){
   <div class="team">${T.map(a=>`<button class="ag ${a.st} ${SEL==a.id&&view==a.v?"sel":""}" onclick="SEL='${a.id}';view='${a.v}';render()"><b>${a.name}</b><span>${esc(a.txt)}</span></button>`).join("")}</div>
   <div id="panel"></div>
   <div class="card"><div class="lbl">Журнал</div><div class="log">${esc((P.log||[]).slice().reverse().join("\n"))||"—"}</div></div>`;
-  ({search:vSearch,summary:vSummary,script:vScript,images:vImages,scenes:vScenes,voice:vVoice,montage:vMontage})[view]();
+  ({search:vSearch,summary:vSummary,script:vScript,images:vImages,scenes:vScenes,voice:vVoice,montage:vMontage,publish:vPublish})[view]();
 }
 async function runAuto(){const langs=langsOf("apl");if(!langs.length)return alert("Выберите язык");
   const paid=$("#apPaid").checked,max=+$("#apMax").value;
@@ -339,11 +340,12 @@ function vVoice(){const sv=P.stale_voice||{};panel(`<h2>Озвучка</h2><p cl
   <span class="sub">Готово: ${P.audio_langs.map(l=>l+((sv[l]||[]).length?` (устарело ${sv[l].length})`:"")).join(", ")||"—"}</span></div>
   ${P.audio_langs.map(l=>`<div style="margin-top:10px"><span class="lbl">${l} · сцена 1</span><br><audio controls src="/files/${P.id}/audio/${l}/001.mp3?t=${P.updated}"></audio></div>`).join("")}`)}
 
-async function lookSet(){P.look={titles:$("#lkT").checked,subs:$("#lkS").checked,cards:$("#lkK").checked,motion:$("#lkO").checked,score:$("#lkM").checked,score_vol:+$("#lkV").value,look:$("#lkL").checked,ambience:+$("#lkA").value,credits:$("#lkC").value};
+async function lookSet(){P.look={titles:$("#lkT").checked,cta:$("#lkB").checked,subs:$("#lkS").checked,cards:$("#lkK").checked,motion:$("#lkO").checked,score:$("#lkM").checked,score_vol:+$("#lkV").value,look:$("#lkL").checked,ambience:+$("#lkA").value,credits:$("#lkC").value};
   try{await api(`/api/projects/${P.id}/look`,{method:"PUT",body:JSON.stringify(P.look)})}catch(e){alert(e.message)}}
 function vMontage(){const m=P.music,seo=P.seo||{},lk=P.look;panel(`<h2>Монтаж</h2><p class="sub">Планы каждой сцены (клип или кадр${CFG.ken_burns?" с движением камеры":""}) делят между собой реплику и переходят друг в друга наплывом → титры и звук клипов → склейка в 1080p → музыка с автоприглушением под голос → громкость по стандарту YouTube (−14 LUFS) → субтитры .srt и главы.</p>
   <div class="chips" style="margin:10px 0">
    <label><input type="checkbox" id="lkT" ${lk.titles?"checked":""} onchange="lookSet()"> название, главы и финальные титры</label>
+   <label><input type="checkbox" id="lkB" ${lk.cta?"checked":""} onchange="lookSet()"> «Подписаться», колокольчик и вопрос зрителям</label>
    <label><input type="checkbox" id="lkS" ${lk.subs?"checked":""} onchange="lookSet()"> субтитры в кадре</label>
    <label><input type="checkbox" id="lkK" ${lk.cards?"checked":""} onchange="lookSet()"> заставки глав</label>
    <label><input type="checkbox" id="lkO" ${lk.motion?"checked":""} onchange="lookSet()"> живые кадры</label>
@@ -386,6 +388,57 @@ async function coverText(l,i){const h=P.covers[l].items[i],text=prompt("Надп
 async function musicUp(file){if(!file)return;const fd=new FormData();fd.append("file",file);try{await api(`/api/projects/${P.id}/music`,{method:"POST",body:fd})}catch(e){alert(e.message)}await refresh()}
 async function musicSet(enabled,volume){try{await api(`/api/projects/${P.id}/music`,{method:"PUT",body:JSON.stringify({enabled,volume:volume??P.music.volume})})}catch(e){alert(e.message)}await refresh()}
 async function musicOff(){await api(`/api/projects/${P.id}/music`,{method:"DELETE"});await refresh()}
+
+/* Публикация */
+let TUBE=null,PUB=JSON.parse(localStorage.pub||"null")||{privacy:"private",ai:true,off:[]};
+const pubSave=()=>{localStorage.pub=JSON.stringify(PUB)};
+function pubSoon(){const d=new Date();d.setUTCHours(17,0,0,0);if(d-Date.now()<3*36e5)d.setUTCDate(d.getUTCDate()+1);return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,16)}
+async function tubeLoad(){try{TUBE=await api("/api/youtube")}catch(e){return}if(P&&view=="publish")render()}
+async function tubeDo(path,method,body){try{const r=await api("/api/youtube"+path,{method,body:body?JSON.stringify(body):undefined});await tubeLoad();return r}catch(e){alert(e.message)}}
+async function tubeKeys(){await tubeDo("/client","PUT",{client_id:$("#tcI").value.trim(),client_secret:$("#tcS").value.trim()})}
+async function tubeGo(){const w=window.open("","_blank"),r=await tubeDo("/start","POST");if(r&&w){w.opener=null;w.location=r.url}else if(w)w.close();else if(r)location.href=r.url}
+function tubeCard(){if(!TUBE){tubeLoad();return`<p class="sub">Проверяю подключение…</p>`}
+  if(TUBE.channel)return`<div class="row"><span>Канал: <b>${esc(TUBE.channel.title)}</b></span><button class="ghost" onclick="confirm('Отключить канал? Ролики на YouTube останутся.')&&tubeDo('','DELETE')">Отключить</button></div>`;
+  return TUBE.client?`<p>Нажмите кнопку, выберите аккаунт с каналом и разрешите доступ. В конце браузер откроет страницу, которая не загрузится: так и должно быть. Скопируйте её адрес целиком и вставьте сюда.</p>
+   <div class="row"><button onclick="tubeGo()">Подключить канал</button><button class="ghost" onclick="tubeReset()">Другой ключ</button></div>
+   <div class="row" style="margin-top:10px"><input id="tcA" aria-label="Адрес страницы после входа" placeholder="http://127.0.0.1:8765/?state=…" style="flex:1" autocomplete="off"><button onclick="tubeDo('/finish','POST',{address:$('#tcA').value})">Готово</button></div>`
+  :`<p>Один раз нужен бесплатный ключ доступа Google:</p><ol>
+   <li>Откройте <a style="color:var(--gold)" href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank" rel="noopener">YouTube Data API в Google Cloud</a> и нажмите Enable (если ещё не включено).</li>
+   <li>В разделе <a style="color:var(--gold)" href="https://console.cloud.google.com/auth/audience" target="_blank" rel="noopener">Audience</a> нажмите Publish app. Иначе вход придётся повторять каждые 7 дней.</li>
+   <li>В разделе <a style="color:var(--gold)" href="https://console.cloud.google.com/auth/clients" target="_blank" rel="noopener">Clients</a> создайте клиент типа Desktop app и впишите сюда его ID и секрет.</li></ol>
+   <div class="row"><input id="tcI" aria-label="Client ID" placeholder="Client ID" style="flex:2" autocomplete="off"><input id="tcS" aria-label="Client secret" type="password" placeholder="Client secret" style="flex:1" autocomplete="off"><button onclick="tubeKeys()">Сохранить</button></div>`}
+function tubeReset(){TUBE.client=false;render()}
+async function pub(dry){const lang=$("#pbL").value,at=$("#pbT").value;
+  const body={lang,langs:Object.keys(CFG.tube_langs).filter(l=>l!=lang&&!PUB.off.includes(l)),privacy:PUB.privacy,at:PUB.privacy=="schedule"&&at?new Date(at).toISOString().slice(0,19)+"Z":"",ai:PUB.ai,dry};
+  if(!dry&&!(P.youtube&&P.youtube.id)&&!confirm(`Загрузить ролик на канал «${TUBE.channel.title}»? ${{private:"Его будете видеть только вы.",unlisted:"Его увидят только по ссылке.",public:"Его сразу увидят все.",schedule:"Он откроется всем в назначенное время."}[PUB.privacy]}`))return;
+  await act("publish",body)}
+async function pubForget(){if(!confirm("Забыть загрузку? Ролик на YouTube останется, но следующая отправка создаст второй."))return;try{await api(`/api/projects/${P.id}/publish`,{method:"DELETE"})}catch(e){alert(e.message)}await refresh()}
+function vPublish(){const y=P.youtube||{},ls=P.outputs.map(o=>o.replace(/^video_|\.mp4$/g,"")),lang=y.lang||(ls.includes("en")?"en":ls[0]),pv=y.preview||{},ck=(ok,t)=>`<li>${ok?"✅":"▫️"} ${t}</li>`,seo=(P.seo||{})[lang];
+  panel(`<h2>Публикация на YouTube</h2>${tubeCard()}</div>
+  <div class="card"><h2>Готовность</h2><ul style="list-style:none;padding:0;margin:0">
+   ${ck(ls.length,"видео собрано")}${ck(((P.cues||{})[lang]),"время реплик записано, субтитры совпадут")}${ck(!(P.fact_problems||[]).length&&P.script,"факты сверены с источниками")}${ck((P.covers||{})[lang],"обложка с надписью выбрана")}${ck(seo,"название, описание и теги")}${ck(P.look.cta,"кнопка подписки, колокольчик и вопрос в ролике")}</ul></div>
+  <div class="card"><h2>Кому и на каких языках</h2>
+  <p class="sub">Ролик один, а название, описание и субтитры YouTube покажет каждому зрителю на его языке. Просмотры, часы и подписчики при этом копятся на одном канале.</p>
+  <div class="chips">${Object.entries(CFG.tube_langs).map(([k,n])=>`<label><input type="checkbox" ${k==lang||!PUB.off.includes(k)?"checked":""} ${k==lang?"disabled":""} onchange="PUB.off=PUB.off.filter(x=>x!='${k}').concat(this.checked?[]:['${k}']);pubSave()"> ${n}</label>`).join("")}</div>
+  <div class="row" style="margin-top:12px"><label class="sub">Видео <select id="pbL" ${y.id?"disabled":""}>${ls.map(l=>`<option ${l==lang?"selected":""}>${l}</option>`).join("")}</select></label>
+   ${y.id?"":`<label class="sub">Кто увидит <select onchange="PUB.privacy=this.value;pubSave();render()">${[["private","только я (проверить)"],["unlisted","по ссылке"],["schedule","все, в назначенное время"],["public","все, сразу"]].map(([k,n])=>`<option value="${k}" ${PUB.privacy==k?"selected":""}>${n}</option>`).join("")}</select></label>`}
+   <label class="sub" ${PUB.privacy=="schedule"&&!y.id?"":"hidden"}>Выход <input type="datetime-local" id="pbT" value="${pubSoon()}"></label>
+   <label class="sub"><input type="checkbox" style="width:auto" ${PUB.ai?"checked":""} onchange="PUB.ai=this.checked;pubSave()"> пометить кадры как созданные ИИ</label></div>
+  <p class="sub">YouTube требует пометку для реалистичных кадров, созданных ИИ. Раздел «Образование», ролик не для детей. Время по умолчанию: вечер в Европе и день в США, потом сверяйте его с аналитикой канала.</p>
+  <div class="row" style="margin-top:10px"><button class="ghost" onclick="pub(true)" ${ls.length&&!busy()?"":"disabled"}>Подготовить тексты и субтитры</button>
+   <button onclick="pub(false)" ${ls.length&&TUBE&&TUBE.channel&&!busy()?"":"disabled"}>${y.id?"Обновить на YouTube":"Загрузить на YouTube"}</button></div>
+  ${P.status.montage.state=="error"&&/^YouTube/.test(P.status.montage.msg)?`<p class="err">${esc(P.status.montage.msg)}</p>`:""}
+  ${Object.entries(pv).map(([l,t])=>`<details style="margin-top:8px"><summary>${esc(CFG.tube_langs[l]||l)}: ${esc(t.title)}</summary><div class="prompt" style="white-space:pre-wrap">${esc(t.description)}</div><a href="/files/${P.id}/output/subs_${lang}_${l}.srt" download><button class="ghost">Субтитры</button></a></details>`).join("")}</div>
+  ${y.id?`<div class="card"><h2>Ролик на YouTube</h2><p><a style="color:var(--gold)" href="https://youtu.be/${esc(y.id)}" target="_blank" rel="noopener">youtu.be/${esc(y.id)}</a> · субтитров: ${Object.keys(y.subs||{}).length}${y.comment?" · вопрос зрителям написан":""}</p>
+   ${(y.warn||[]).map(w=>`<p class="err">${esc(w)}</p>`).join("")}
+   <p>Эти шаги YouTube разрешает делать только вручную, в <a style="color:var(--gold)" href="https://studio.youtube.com/video/${esc(y.id)}/edit" target="_blank" rel="noopener">YouTube Studio</a>:</p><ol>
+   <li>Посмотреть ролик, проверить пометку об ИИ и открыть его всем.</li>
+   <li>Закрепить комментарий с вопросом${y.comment?"":" (он появится, когда ролик станет открытым и вы нажмёте «Обновить на YouTube»)"}.</li>
+   <li>Поставить конечную заставку: в последние 14 секунд, два ролика на пустое место в середине.</li>
+   <li>Запустить сравнение трёх обложек («Test & compare»).</li>
+   <li>Включить автоматический дубляж в настройках загрузки: голос на других языках бесплатно.</li>
+   <li>В первые часы ответить на комментарии.</li></ol>
+   <button class="ghost" onclick="pubForget()">Забыть загрузку</button></div>`:""}<div hidden>`)}
 
 async function delP(){if(!confirm("Удалить проект со всеми файлами?"))return;try{await api("/api/projects/"+P.id,{method:"DELETE"})}catch(e){return alert(e.message)}go("mine")}
 init();
