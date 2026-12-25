@@ -233,7 +233,7 @@ function vScript(){const s=P.script,rv=P.review;let ch="";panel(`
    <p>${esc(rv.verdict)}</p>
    ${(rv.issues||[]).length?`<div class="lbl">Замечания</div><ul>${rv.issues.map(x=>`<li><span class="badge">${esc(x.kind)}</span>сцена ${x.scene}: ${esc(x.problem)} <span class="sub">→ ${esc(x.fix)}</span></li>`).join("")}</ul>`:""}
    ${(rv.fact_flags||[]).length?`<div class="lbl">Проверка фактов (${rv.unsupported} требуют внимания)</div>${rv.fact_flags.slice().sort((a,b)=>(a.verdict=="supported")-(b.verdict=="supported")).map(f=>`<div class="flag"><span class="badge ${VERD[f.verdict][0]}">${VERD[f.verdict][1]}</span>сц. ${f.scene}: ${esc(f.claim)} <span class="sub">${esc(f.note)}</span></div>`).join("")}`:""}</div>`:""}
-  ${s?factsBox():""}
+  ${s?factsBox()+citeBox():""}
   ${s?`<h3>${esc(s.title)}</h3><div class="sub">${esc(s.title_ru)} · ${s.scenes.length} сцен · ≈ ${Math.round((s.est_seconds||0)/60*10)/10} мин озвучки</div><p><b>Хук:</b> ${esc(s.hook)}</p>
    <p class="sub"><b>Стиль:</b> ${esc(s.style_bible)}</p>
    ${(s.warnings||[]).length?`<div class="warn">${s.warnings.map(esc).join("<br>")}</div>`:""}
@@ -246,11 +246,37 @@ function factsBox(){const f=P.facts||{},bad=P.fact_problems||[],cl=f.claims||[],
   const link=(t,u)=>/^https?:/.test(u)?`<a style="color:var(--gold)" href="${esc(u)}" target="_blank" rel="noopener">${esc(t||u)}</a>`:esc(t||u);
   return`<div class="card" style="margin-top:14px;background:#17130f"><div class="lbl">Сверка с историей</div>
   <p class="sub">Каждая дата, имя, событие и карта ищется в энциклопедии и подтверждается дословной цитатой.${P.fact_gate?" Пока есть ошибки, видео не собирается.":""}</p>
-  ${bad.length?`<div class="warn">${un.length?`Не проверены сцены: ${un.join(", ")}. `:""}${bad.length-un.length?`Требуют внимания: ${bad.filter(b=>b.id).length}.`:""}</div>`:`<p>✅ Все факты подтверждены</p>`}
+  ${bad.length?`<div class="warn">${un.length?`Не проверены сцены: ${un.join(", ")}. `:""}${bad.some(b=>b.id)?`Требуют внимания: ${bad.filter(b=>b.id).length}. `:""}${bad.some(b=>b.cite)?`Цитаты без проверки: ${bad.filter(b=>b.cite).length}.`:""}</div>`:`<p>✅ Все факты подтверждены</p>`}
   ${fx.length?`<button onclick="if(confirm('Заменить реплики сцен ${fx.join(", ")} исправленными? Прежний текст останется в «Предыдущей версии».'))act('facts/fix')">Исправить по источникам (${fx.length})</button>`:""}
   ${cl.slice().sort((a,b)=>(a.verdict=="confirmed"||!!a.accepted)-(b.verdict=="confirmed"||!!b.accepted)||a.n-b.n).map(c=>`<div class="flag"><span class="badge ${c.accepted?"g":HIST[c.verdict][0]}">${c.accepted?"принято вами":HIST[c.verdict][1]}</span>сц. ${c.n}: ${esc(c.claim)} <span class="sub">${esc(c.accepted||c.note)}${c.url?` · ${link(c.title,c.url)}`:""}</span>
    ${c.verdict!="confirmed"&&!c.accepted?`<a href="#" class="sub" onclick="event.preventDefault();okFact('${esc(c.id)}')">у меня есть источник</a>`:""}</div>`).join("")}
   ${own.map(c=>c.sources.map(x=>`<div class="flag"><span class="badge g">сверено</span>сц. ${c.n}: ${esc(x.claim)} <span class="sub">${esc(x.note)} · ${link(x.title,x.url)}</span></div>`).join("")).join("")}</div>`}
+let BOOKS=null,CN=0;
+function citeBox(){const bad=(P.fact_problems||[]).filter(b=>b.cite);
+  return`<div class="card" style="margin-top:14px;background:#17130f"><div class="lbl">Цитаты из первоисточников</div>
+  <p class="sub">Программа открывает книгу по ссылке и сверяет цитату слово в слово. Диктор читает те же слова, что на экране.</p>
+  ${P.script.scenes.map(c=>{const q=c.cite,b=bad.find(x=>x.n==c.n);if(!q&&!b)return"";const ok=q&&!b;
+   return`<div class="flag"><span class="badge ${ok?"g":"r"}">${ok?(q.ok.how=="text"?"совпала с источником":"сверено вами"):esc(b.why)}</span>сц. ${c.n}: ${q?`«${esc(q.text)}» <span class="sub">${esc([q.author,q.work,q.place].filter(Boolean).join(", "))}${q.translator?`, пер. ${esc(q.translator)}`:""}${/^https?:/.test(q.url)?` · <a style="color:var(--gold)" href="${esc(q.url)}" target="_blank" rel="noopener">текст</a>`:""}${q.ok&&q.ok.note?` · ${esc(q.ok.note)}`:""}</span>`:`<span class="sub">${esc(c.narration)}</span>`}
+    <a href="#" class="sub" onclick="event.preventDefault();citeEdit(${c.n})">${q?"изменить":"указать источник"}</a>
+    ${b&&b.why=="цитата не проверена"?` · <a href="#" class="sub" onclick="event.preventDefault();citeHand(${c.n})">сверено по книге</a>`:""}
+    ${q?` · <a href="#" class="sub" onclick="event.preventDefault();citeDrop(${c.n})">убрать</a>`:""}</div>`}).join("")}
+  <div class="row" style="margin-top:10px"><select id="cn" aria-label="Сцена для цитаты" style="max-width:420px">${P.script.scenes.filter(c=>!c.cite).map(c=>`<option value="${c.n}">${c.n}. ${esc(c.narration.slice(0,60))}…</option>`).join("")}</select>
+  <button class="ghost" onclick="citeEdit(+$('#cn').value)">Добавить цитату</button></div><div id="cf"></div></div>`}
+async function citeEdit(n){if(!n)return;CN=n;BOOKS=BOOKS||(await api("/api/books")).books;const c=P.script.scenes[n-1],q=c.cite||{},m=c.map&&c.map.kind=="quote"?c.map:{};
+  const f=(id,l,v,ph="")=>`<label class="lbl" for="c_${id}">${l}</label><input id="c_${id}" value="${esc(v||"")}" placeholder="${ph}">`;
+  $("#cf").innerHTML=`<h3>Цитата сцены ${n}</h3><div class="row"><select id="c_b" aria-label="Книга" style="max-width:420px">${BOOKS.map(b=>`<option value="${b.id}">${esc(b.author)}, ${esc(b.work)}: ${esc(b.about)}</option>`).join("")}</select><button class="ghost" id="c_f" onclick="citeFind()">Найти цитату в книге</button></div><p class="sub" id="c_w">Или впишите сами. Проверить программа может тексты из библиотек Gutenberg, Wikisource, LacusCurtius, Perseus, Востлит и Silk Road Seattle.</p>
+  <label class="lbl" for="c_text">Цитата слово в слово</label><textarea id="c_text" rows="3">${esc(q.text||m.text||"")}</textarea>
+  ${f("author","Автор",q.author||m.author,"Herodotus")}${f("work","Труд",q.work||m.source,"The Histories")}${f("place","Книга и глава",q.place,"I, 127")}${f("translator","Переводчик",q.translator,"G. C. Macaulay")}${f("url","Ссылка на текст",q.url,"https://www.gutenberg.org/...")}
+  <label class="lbl" for="c_n">Что читает диктор</label><textarea id="c_n" rows="3">${esc(c.narration)}</textarea>
+  <div class="row" style="margin-top:8px"><button class="ghost" onclick="citeSay()">Вставить цитату в реплику</button><label class="sub"><input type="checkbox" id="c_s" style="width:auto" ${!c.map||c.map.kind=="quote"?"checked":""}> Показать на экране</label><button id="c_ok" onclick="citeSave()">Сверить и сохранить</button></div>`;$("#cf").scrollIntoView({block:"nearest"})}
+function citeSay(){const t=$("#c_text").value.trim(),a=$("#c_author").value.trim();if(!t)return alert("Сначала впишите цитату");const v=$("#c_n").value.trim();if(v.includes(t))return;
+  if(confirm("Заменить реплику цитатой? OK: заменить. Отмена: добавить цитату в конец реплики."))$("#c_n").value=`${a?a+": ":""}“${t}”`;else $("#c_n").value=`${v} “${t}”`}
+async function citeFind(){const b=$("#c_f");b.disabled=true;$("#c_w").textContent="Ищу в книге, это до минуты…";
+  try{const r=await api(`/api/projects/${P.id}/cite/${CN}/find`,{method:"POST",body:JSON.stringify({book:$("#c_b").value})});for(const k of["text","author","work","place","translator","url"])$("#c_"+k).value=r.cite[k]||"";$("#c_w").textContent="Нашлась: "+r.why+(r.cite.place?"":" Книгу и главу впишите сами: в отрывке их не видно.")}catch(e){$("#c_w").textContent=e.message}b.disabled=false}
+async function citeSave(){const b=$("#c_ok"),d={narration:$("#c_n").value,show:$("#c_s").checked};for(const k of["text","author","work","place","translator","url"])d[k]=$("#c_"+k).value;b.disabled=true;
+  try{const r=await api(`/api/projects/${P.id}/cite/${CN}`,{method:"PUT",body:JSON.stringify(d)});if(r.why)alert("Сохранено, но не проверено: "+r.why)}catch(e){b.disabled=false;return alert(e.message)}await refresh()}
+async function citeHand(n){const note=prompt("По какому изданию вы сверили? Название, год, страница:");if(note)await act(`cite/${n}/accept`,{note})}
+async function citeDrop(n){if(!confirm(`Убрать цитату сцены ${n}? Реплика диктора останется.`))return;try{await api(`/api/projects/${P.id}/cite/${n}`,{method:"DELETE"})}catch(e){alert(e.message)}await refresh()}
 async function okFact(id){const source=prompt("Где это подтверждено? Книга, статья или ссылка:");if(source)await act("facts/accept",{id,source})}
 async function story(){const have=P.script.scenes.some(c=>(c.shots||[]).length);
   if(have&&!confirm("Придумать планы заново для всех сцен? Готовые кадры и клипы дополнительных планов уйдут в архив проекта."))return;

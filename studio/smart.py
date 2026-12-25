@@ -185,6 +185,14 @@ def normalize_script(s: dict) -> dict:
                 raise ValueError(f"Сцена {i}, карта: {e}")
         else:
             sc.pop("map", None)
+        if sc.get("cite"):
+            from .cite import clean as clean_cite
+            try:
+                sc["cite"] = clean_cite(sc["cite"])
+            except ValueError as e:
+                raise ValueError(f"Сцена {i}, цитата: {e}")
+        else:
+            sc.pop("cite", None)
         if "sources" in sc:
             sc["sources"] = [{k: str(x.get(k) or "")[:600] for k in ("claim", "title", "url", "note")} for x in sc["sources"] or [] if isinstance(x, dict)][:20]
         chapter = str(sc.get("chapter") or chapter).strip() or chapter
@@ -207,6 +215,8 @@ def apply_review(script: dict, review: dict) -> tuple[dict, int]:
         n = r.get("n")
         if n in by_n and r.get("narration"):
             old = by_n[n]
+            if old.get("cite"):     # слова первоисточника редактор не переписывает
+                continue
             for k in ("narration", "image_prompt", "motion_prompt", "chapter"):
                 if r.get(k):
                     old[k] = r[k]

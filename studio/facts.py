@@ -15,7 +15,7 @@ from .smart import INT, S, _obj, fp
 
 WIKI = "https://en.wikipedia.org"
 CONTACT = os.getenv("FACT_CONTACT", "").strip()     # Википедия просит контакт владельца программы: почта или адрес сайта
-AGENT = "SteppeStudioBot/5.5" + (f" ({CONTACT})" if CONTACT else "") + f" httpx/{httpx.__version__}"
+AGENT = "fact-check/1.0" + (f" ({CONTACT})" if CONTACT else "") + f" httpx/{httpx.__version__}"
 PAUSE = 0.4
 VERDICTS = ["confirmed", "imprecise", "wrong", "not_found"]
 _L = {"type": "array", "items": S}
@@ -27,7 +27,7 @@ JUDGE_SCHEMA = _obj({
 PLAN_PROMPT = """Ты — научный редактор исторического канала. Выпиши из сцен ВСЕ проверяемые утверждения: даты, имена, должности, числа,
 места, порядок и причины событий, итоги битв, «первый», «крупнейший», «никогда», а также данные карт (MAP).
 Разбивай сложные фразы: одно утверждение — одна строка. Поэтические образы без фактов пропускай, но если образ внушает неверную
-мысль (преувеличение, спорная оценка как факт), выпиши его тоже.
+мысль (преувеличение, спорная оценка как факт), выпиши его тоже. Пометку [verified quotation: ...] пропускай: эти слова уже сверены с книгой.
 claim — утверждение по-английски, полное, с именами. articles — 1-3 точных названия статей английской Википедии, где это проверяется.
 Верни JSON: {{"claims": [{{"n": 1, "claim": "...", "articles": ["..."]}}]}}
 
@@ -61,8 +61,9 @@ def scene_fp(sc: dict) -> str:
 
 def scene_text(sc: dict) -> str:
     m = sc.get("map") or {}
-    t = f"[{sc['n']}] {sc['narration']}"
-    if m:
+    from .cite import masked
+    t = f"[{sc['n']}] {masked(sc)}"
+    if m and not (m["kind"] == "quote" and sc.get("cite")):
         keep = {k: m[k] for k in ("title", "realms", "neighbors", "route", "cities", "army", "count", "plan", "winner", "loser", "text", "author", "source", "lines") if m.get(k)}
         t += " MAP: " + json.dumps(keep, ensure_ascii=False)
     return t
@@ -213,7 +214,7 @@ async def check(scenes: list, ask, say=lambda m: None) -> dict:
             if r["verdict"] != "not_found" and not src:   # нет настоящей цитаты — нет и вывода
                 c.update(verdict="not_found", note="цитата не нашлась в источнике. " + r["note"])
         bad = {c["n"] for c in part if c["verdict"] != "confirmed"}
-        fixes.update({str(f["n"]): f["narration"].strip() for f in d["fixes"] if f["n"] in bad and f["narration"].strip()})
+        fixes.update({str(f["n"]): f["narration"].strip() for f in d["fixes"] if f["n"] in bad and f["narration"].strip() and not text[f["n"]].get("cite")})
     for c in claims:
         c["id"] = fp(c["n"], c["claim"])
     return {"claims": claims, "fixes": fixes}
@@ -221,8 +222,12 @@ async def check(scenes: list, ask, say=lambda m: None) -> dict:
 
 def problems(script: dict | None, facts: dict | None) -> list[dict]:
     """Что мешает публикации: непроверенные сцены и неподтверждённые факты, которые человек не принял."""
+    from .cite import problem
     f, out = facts or {}, []
     for sc in (script or {}).get("scenes", []):
+        hand = sc.get("checked") == scene_fp(sc) and sc.get("sources")
+        if (sc.get("cite") or not hand) and (why := problem(sc)):
+            out.append({"n": sc["n"], "why": why, "cite": True})
         if sc.get("checked") == scene_fp(sc) and sc.get("sources"):   # сверено вручную, источники записаны в сцене
             continue
         if (f.get("seen") or {}).get(str(sc["n"])) != scene_fp(sc):
@@ -236,9 +241,13 @@ def problems(script: dict | None, facts: dict | None) -> list[dict]:
 
 def sources_text(script: dict, facts: dict | None) -> str:
     """Список источников для описания ролика."""
-    rows = {}
+    from .cite import sign, verified
+    rows, said = {}, {}
     for sc in script["scenes"]:
+        if verified(sc.get("cite")):
+            said.setdefault(sign(sc["cite"]), sc["cite"]["url"])
         own = sc.get("sources") if sc.get("checked") == scene_fp(sc) else None
         for s in own or [c for c in (facts or {}).get("claims") or [] if c["n"] == sc["n"] and c.get("url")]:
             rows.setdefault(s.get("url") or s.get("title"), s.get("title") or s.get("url"))
-    return "SOURCES\n" + "\n".join(f"- {t}" + (f": {u}" if u != t else "") for u, t in rows.items()) + "\n"
+    head = "QUOTED FROM\n" + "\n".join(f"- {t}" + (f": {u}" if u else "") for t, u in said.items()) + "\n\n" if said else ""
+    return head + "SOURCES\n" + "\n".join(f"- {t}" + (f": {u}" if u != t else "") for u, t in rows.items()) + "\n"

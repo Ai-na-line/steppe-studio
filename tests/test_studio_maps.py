@@ -199,7 +199,7 @@ def test_wikipedia_rules(monkeypatch):
     page = "<table><tr><td><p>box</p></td></tr></table><p>The battle<sup>[1]</sup> was fought in <b>1223</b>." + " word" * 80 + "</p><ul><li>item</li></ul>"
 
     async def serve(req):
-        assert not busy and "SteppeStudioBot" in req.headers["user-agent"]
+        assert not busy and "fact-check" in req.headers["user-agent"]
         busy.append(1)
         await asyncio.sleep(.01)
         busy.pop()

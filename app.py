@@ -26,10 +26,10 @@ from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from studio import cover, cut, facts, feed, helpers, llm, maps, motion, pack, publish, quality, shorts, shots, smart, score
+from studio import cite, cover, cut, facts, feed, helpers, llm, maps, motion, pack, publish, quality, shorts, shots, smart, score
 from studio.llm import GEMINI_KEY, post_retry
 
-VERSION = "5.11"
+VERSION = "5.12"
 BASE = Path(__file__).parent
 ROOT_DATA = Path(os.getenv("DATA_DIR", BASE / "data"))
 DATA = ROOT_DATA / "projects"
@@ -646,7 +646,7 @@ async def run_maps(pid: str, force: bool = False):
     """ИИ выбирает сцены для карт и схем боя. Готовые карты не трогает, если не попросили."""
     try:
         ask = _asker(pid, "карты")
-        todo = [sc for sc in load(pid)["script"]["scenes"] if force or not sc.get("map")]
+        todo = [sc for sc in load(pid)["script"]["scenes"] if (force or not sc.get("map")) and not (sc.get("cite") and (sc.get("map") or {}).get("kind") == "quote")]
         made, skipped = {}, []
         for k in range(0, len(todo), 12):
             part = todo[k:k + 12]
@@ -791,7 +791,7 @@ def fix_facts(pid: str) -> int:
         bad = {x["n"] for x in facts.problems(p["script"], p.get("facts"))}
         p["script_draft"] = json.loads(json.dumps(p["script"]))
         for sc in p["script"]["scenes"]:
-            if sc["n"] in bad and fx.get(str(sc["n"])):
+            if sc["n"] in bad and fx.get(str(sc["n"])) and not sc.get("cite"):
                 sc["narration"] = fx[str(sc["n"])]
                 done.append(sc["n"])
         p["script"] = smart.normalize_script(p["script"])
@@ -2233,6 +2233,109 @@ def accept_fact(pid: str, req: AcceptReq):
     mutate(pid, f)
     log(pid, f"Факт принят вручную, источник: {req.source}")
     return {"ok": True}
+
+
+class CiteReq(BaseModel):
+    text: str = Field(min_length=3, max_length=2000)
+    author: str = ""
+    work: str = ""
+    place: str = ""
+    translator: str = ""
+    url: str = ""
+    narration: str = Field("", max_length=1200)      # реплика диктора; пусто — не менять
+    show: bool = True                                # экран с цитатой
+
+
+@app.get("/api/books")
+def books():
+    return {"books": cite.BOOKS, "hosts": cite.HOSTS}
+
+
+@app.put("/api/projects/{pid}/cite/{n}")
+async def set_cite(pid: str, n: int, req: CiteReq):
+    """Цитата сцены. Программа тут же сверяет её с текстом по ссылке."""
+    sc = _need_scene(pid, n)
+    try:
+        c = cite.clean(req.model_dump(include=set(cite.FIELDS)))
+        say = req.narration.strip() or sc["narration"]
+        if not cite.within(c["text"], say):
+            raise ValueError("диктор должен читать цитату слово в слово: вставьте её в реплику")
+        old = sc.get("map")
+        if req.show and old and old["kind"] != "quote":
+            raise ValueError("в этой сцене уже есть карта или свиток: уберите их или снимите галочку «Показать на экране»")
+        m = maps.normalize(cite.card(c, old, f"{n:03d}")) if req.show else None
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    was = sc.get("cite") or {}
+    if (was.get("ok") or {}).get("fp") == cite.mark(c):     # ничего не поменялось — отметка остаётся
+        c["ok"], why = was["ok"], ""
+    else:
+        why = await cite.check(c)
+
+    def f(p):
+        x = p["script"]["scenes"][n - 1]
+        if x["narration"] != sc["narration"]:
+            raise HTTPException(409, "Реплика изменилась, пока шла сверка. Откройте цитату заново")
+        if say != x["narration"] and p.get("review"):
+            p["review"]["stale"] = True
+        x.update(cite=c, narration=say)
+        if m:
+            x["map"] = m
+        elif (x.get("map") or {}).get("kind") == "quote":
+            x.pop("map")
+        p["script"] = smart.normalize_script(p["script"])
+    mutate(pid, f)
+    log(pid, f"Цитата сцены {n}: {cite.sign(c)}. " + (f"Не проверена: {why}" if why else "Совпала с источником слово в слово"))
+    return {"ok": not why, "why": why}
+
+
+@app.delete("/api/projects/{pid}/cite/{n}")
+def drop_cite(pid: str, n: int):
+    _need_scene(pid, n)
+
+    def f(p):
+        x = p["script"]["scenes"][n - 1]
+        x.pop("cite", None)
+        if (x.get("map") or {}).get("kind") == "quote":
+            x.pop("map")
+    mutate(pid, f)
+    log(pid, f"Цитата сцены {n} убрана, реплика осталась")
+    return {"ok": True}
+
+
+class HandReq(BaseModel):
+    note: str = Field(min_length=5, max_length=300)    # издание и страница, по которым сверил человек
+
+
+@app.post("/api/projects/{pid}/cite/{n}/accept")
+def accept_cite(pid: str, n: int, req: HandReq):
+    if not _need_scene(pid, n).get("cite"):
+        raise HTTPException(400, "У сцены нет цитаты")
+
+    def f(p):
+        c = p["script"]["scenes"][n - 1]["cite"]
+        c["ok"] = {"fp": cite.mark(c), "how": "hand", "note": req.note.strip()}
+    mutate(pid, f)
+    log(pid, f"Цитата сцены {n} сверена вручную: {req.note}")
+    return {"ok": True}
+
+
+class FindReq(BaseModel):
+    book: str
+
+
+@app.post("/api/projects/{pid}/cite/{n}/find")
+async def find_cite(pid: str, n: int, req: FindReq):
+    """Подбирает цитату к сцене из книги. Ничего не сохраняет: решает человек."""
+    sc = _need_scene(pid, n)
+    b = next((x for x in cite.BOOKS if x["id"] == req.book), None)
+    if not b:
+        raise HTTPException(404, "Нет такой книги")
+    _need_script(pid, "cite")
+    try:
+        return await cite.find(sc["narration"], b, _asker(pid, "поиск цитаты"))
+    except (ValueError, httpx.HTTPError, RuntimeError) as e:
+        raise HTTPException(400, str(e) or "библиотека не ответила, попробуйте позже")
 
 
 class StoryReq(BaseModel):
