@@ -29,7 +29,7 @@ from pydantic import BaseModel, Field
 from studio import cover, cut, facts, feed, helpers, llm, maps, motion, publish, quality, shorts, shots, smart, score
 from studio.llm import GEMINI_KEY, post_retry
 
-VERSION = "5.10"
+VERSION = "5.10.1"
 BASE = Path(__file__).parent
 ROOT_DATA = Path(os.getenv("DATA_DIR", BASE / "data"))
 DATA = ROOT_DATA / "projects"
@@ -1045,8 +1045,8 @@ async def run_covers(pid: str, lang: str):
         set_status(pid, "montage", "done", f"обложки готовы: {len(items)}")
         log(pid, "Обложки: " + " / ".join(h["text"] for h in items))
     except Exception as e:
-        set_status(pid, "montage", "error", f"обложка: {e}")
-        log(pid, f"Ошибка обложки: {e}")
+        set_status(pid, "montage", "error", f"обложка: {e or type(e).__name__}")
+        log(pid, f"Ошибка обложки: {e or type(e).__name__}")
 
 
 async def run_shorts(pid: str, lang: str):
@@ -1131,8 +1131,8 @@ async def run_shorts(pid: str, lang: str):
         set_status(pid, "montage", "done", f"Shorts готов: {plan['title']}")
         log(pid, f"Shorts {lang} готов, {total:.0f} сек: {plan['title']}")
     except Exception as e:
-        set_status(pid, "montage", "error", f"Shorts: {e}")
-        log(pid, f"Ошибка Shorts: {e}")
+        set_status(pid, "montage", "error", f"Shorts: {e or type(e).__name__}")
+        log(pid, f"Ошибка Shorts: {e or type(e).__name__}")
 
 
 THUMB_PROMPT = """YouTube thumbnail background, 16:9, for a history documentary titled "{title}".

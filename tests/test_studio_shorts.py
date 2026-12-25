@@ -1,4 +1,5 @@
 """Shorts: разбор ответа модели, время слов, рисование и весь путь от кнопки до файла."""
+import asyncio
 import json
 import subprocess
 import wave
@@ -7,7 +8,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from studio import shorts, shorts_draw
+from studio import llm, shorts, shorts_draw
 from tests.test_studio_v4 import fake_ask, studio  # noqa: F401
 
 SAY = ["One crime brought down an empire.", "A Mongol caravan stops at Otrar.", "The governor seizes it.", "Its merchants are killed.",
@@ -144,3 +145,29 @@ def test_button_to_file(studio, monkeypatch):  # noqa: F811
     monkeypatch.setattr(app, "FACT_GATE", True)                                # несверенная история в Shorts не идёт
     c.post(f"/api/projects/{pid}/shorts/en")
     assert get()["status"]["montage"]["state"] == "error"
+
+
+def test_lost_connection_is_retried(monkeypatch):
+    calls = []
+
+    class Client:
+        def __init__(self, **kw): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *a): return False
+
+        async def post(self, url, **kw):
+            calls.append(url)
+            if len(calls) < fail:
+                raise llm.httpx.ConnectError("")
+            return llm.httpx.Response(200)
+
+    async def nosleep(_): pass
+    monkeypatch.setattr(llm.httpx, "AsyncClient", Client)
+    monkeypatch.setattr(llm.asyncio, "sleep", nosleep)
+    fail = 3
+    assert asyncio.run(llm.post_retry("u", {}, 5)).status_code == 200 and len(calls) == 3
+    calls.clear()
+    fail = 99
+    with pytest.raises(llm.LLMError, match="нет связи"):
+        asyncio.run(llm.post_retry("u", {}, 5))
+    assert len(calls) == 5

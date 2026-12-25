@@ -182,14 +182,20 @@ async def claude_json(prompt: str, schema: dict, task: str, model: str | None = 
 
 # ---------- Gemini ----------
 async def post_retry(url: str, body: dict, timeout: int, headers: dict | None = None, tries: int = 5):
-    """POST с повторами при перегрузке Google (429/5xx): ждём 5, 10, 20, 40 сек."""
-    delay = 5
+    """POST с повторами при перегрузке Google (429/5xx) и обрыве связи: ждём 5, 10, 20, 40 сек."""
+    delay, slow = 5, 0
     r = None
     for attempt in range(tries):
-        async with httpx.AsyncClient(timeout=timeout) as c:
-            r = await c.post(url, json=body, headers=headers or {})
-        if r.status_code not in RETRY_CODES or attempt == tries - 1:
-            return r
+        try:
+            async with httpx.AsyncClient(timeout=timeout) as c:
+                r = await c.post(url, json=body, headers=headers or {})
+        except httpx.TransportError as e:                           # у таких ошибок часто нет текста
+            slow += isinstance(e, httpx.ReadTimeout)
+            if attempt == tries - 1 or slow > 1:
+                raise LLMError(f"нет связи с Google ({type(e).__name__}), попробуйте ещё раз")
+        else:
+            if r.status_code not in RETRY_CODES or attempt == tries - 1:
+                return r
         await asyncio.sleep(delay)
         delay *= 2
     return r
