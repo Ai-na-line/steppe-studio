@@ -131,7 +131,7 @@ function officeToggle(){localStorage.office=localStorage.office=="1"?"0":"1";off
 /* Команда: каждый агент — настоящий этап программы, состояние берётся из проекта */
 function team(){const S=P.status,s=P.script,sc=S.script,mo=S.montage,msg=x=>x.msg||"",run=x=>x.state=="running",ap=(P.autopilot&&P.autopilot.state=="running"&&P.autopilot.msg)||"";
   const who=!run(sc)?"":/раскадров/i.test(msg(sc))?"director":/карт/i.test(msg(sc))?"director":/редакт/i.test(msg(sc))?"chief":/истори|факт|источник|провер|сверя|реплик/i.test(msg(sc)+(/факт/.test(ap)?ap:""))?"historian":"writer";
-  const mw=!run(mo)?"":/YouTube:|публикац|^Перевод/i.test(msg(mo))?"tube":/превью/i.test(msg(mo))?"cover":/seo/i.test(msg(mo)+ap)?"seo":/музык/i.test(msg(mo))&&!/звук/.test(msg(mo))?"music":/оживляю/.test(msg(mo))?"anim":"editor";
+  const mw=!run(mo)?"":/^Shorts/.test(msg(mo))?"shorts":/YouTube:|публикац|^Перевод/i.test(msg(mo))?"tube":/превью/i.test(msg(mo))?"cover":/seo/i.test(msg(mo)+ap)?"seo":/музык/i.test(msg(mo))&&!/звук/.test(msg(mo))?"music":/оживляю/.test(msg(mo))?"anim":"editor";
   const plan=allShots(),im=plan.filter(h=>fileOf(P.images,h.key)).length,cl=plan.filter(h=>fileOf(P.clips,h.key)).length,maps=s?s.scenes.filter(c=>c.map).length:0,bad=(P.fact_problems||[]).length,out=P.outputs.length;
   const A=(id,name,job,v,done,txt,now,m,you)=>({id,name,job,v,st:now?"run":you?"you":done?"done":"",txt:now?m:done||you?txt:job});
   const L=[A("scout","Скаут","ищет ролик-образец","search",P.video,P.video&&(P.video.title||"образец выбран"),run(S.search),msg(S.search)),
@@ -147,6 +147,7 @@ function team(){const S=P.status,s=P.script,sc=S.script,mo=S.montage,msg=x=>x.ms
    A("music","Композитор","сочиняет музыку","montage",out&&(P.look.score||P.music),"музыка в ролике",mw=="music",msg(mo)),
    A("editor","Монтажёр","собирает видео со звуком и титрами","montage",out,`готово видео: ${out}`,mw=="editor",msg(mo)),
    A("cover","Оформитель","делает обложку","montage",P.has_thumb,"обложка готова",mw=="cover",msg(mo)),
+   A("shorts","Шортсы","режет короткие ролики-приманки","shorts",(P.shorts||[]).length,`готово Shorts: ${(P.shorts||[]).length}`,mw=="shorts",msg(mo)),
    A("seo","SEO","название, описание, теги","montage",P.seo_files.length,"тексты для YouTube готовы",mw=="seo",msg(mo)),
    A("tube","Публикатор","переводит и отправляет на YouTube","publish",P.youtube&&P.youtube.id,"ролик на YouTube",mw=="tube",msg(mo))];
   const own={search:"scout",summary:"analyst",script:"writer",images:"artist",scenes:"anim",voice:"voice",montage:"editor"};
@@ -183,7 +184,7 @@ function render(){
   <div class="team">${T.map(a=>`<button class="ag ${a.st} ${SEL==a.id&&view==a.v?"sel":""}" onclick="SEL='${a.id}';view='${a.v}';render()"><b>${a.name}</b><span>${esc(a.txt)}</span></button>`).join("")}</div>
   <div id="panel"></div>
   <div class="card"><div class="lbl">Журнал</div><div class="log">${esc((P.log||[]).slice().reverse().join("\n"))||"—"}</div></div>`;
-  ({search:vSearch,summary:vSummary,script:vScript,images:vImages,scenes:vScenes,voice:vVoice,montage:vMontage,publish:vPublish})[view]();
+  ({search:vSearch,summary:vSummary,script:vScript,images:vImages,scenes:vScenes,voice:vVoice,montage:vMontage,publish:vPublish,shorts:vShorts})[view]();
 }
 async function runAuto(){const langs=langsOf("apl");if(!langs.length)return alert("Выберите язык");
   const paid=$("#apPaid").checked,max=+$("#apMax").value;
@@ -383,6 +384,14 @@ function vMontage(){const m=P.music,seo=P.seo||{},lk=P.look;panel(`<h2>Монт�
    ${P.has_thumb?`<a href="/files/${P.id}/output/thumbnail.png" download="thumbnail.png"><button class="ghost">Скачать фон</button></a>`:""}</div>
   ${langs().filter(l=>(P.covers||{})[l]).map(l=>coverGrid(l,P.covers[l])).join("")||(P.has_thumb?`<img src="/files/${P.id}/output/thumbnail.png?t=${P.updated}" alt="Фон обложки" style="width:100%;max-width:520px;border-radius:8px;margin-top:10px">`:"")}`);}
 const langs=()=>P.audio_langs.length?P.audio_langs:["en"];
+function vShorts(){const l=P.shorts||[],can=P.script&&!busy();
+  panel(`<h2>Shorts: приманка для полного фильма</h2><p class="sub">Studio берёт из фильма одну историю, пишет 20–40 секунд, сверяет каждую фразу со сценами и собирает вертикальный ролик: вырезанные герои, крупные слова под голос, музыка. Каждое нажатие даёт новую историю. Бесплатно, рисуется несколько минут.</p>
+  <div class="row">${langs().map(x=>`<button onclick="act('shorts/${x}')" ${can?"":"disabled"}>Сделать Shorts (${x})</button>`).join("")}</div>
+  <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:16px;margin-top:14px">${l.map(s=>{const u=`/files/${P.id}/output/${s.file}`;return`<div><video src="${u}" controls preload="metadata" playsinline style="width:100%;aspect-ratio:9/16;border-radius:10px;background:#000"></video>
+   <p style="margin:8px 0 2px"><b>${esc(s.title)}</b></p><p class="sub">${esc(s.why)} · ${Math.round(s.dur)} сек</p>
+   <div class="row" style="margin-top:8px"><a href="${u}" download="${esc(s.file)}"><button>Скачать</button></a><button class="ghost" data-t="${esc(s.title+"\n\n"+s.text)}" onclick="cp(this)">Название и описание</button><button class="ghost" onclick="dropShort('${s.id}')">Удалить</button></div></div>`}).join("")}</div>
+  ${l.length?`<p class="sub" style="margin-top:12px">В YouTube Studio у загруженного Shorts укажите полный фильм в поле «Похожее видео»: под роликом появится ссылка на него.</p>`:""}`)}
+async function dropShort(id){if(!confirm("Удалить этот Shorts?"))return;try{await api(`/api/projects/${P.id}/shorts/${id}`,{method:"DELETE"})}catch(e){alert(e.message)}await refresh()}
 function coverGrid(l,c){return`<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:14px;margin-top:14px">${c.items.map((h,i)=>{const u=`/files/${P.id}/output/${h.file}?t=${P.updated}`,on=i==c.pick;
   return`<div style="background:#0f0d0a;border-radius:8px;padding:8px;border:2px solid ${on?"var(--gold)":"transparent"}"><a href="${u}" target="_blank"><img src="${u}" alt="${esc(h.text)}" style="width:100%;border-radius:6px"></a>
    <div class="sub" style="font-size:12px;margin:6px 0">${esc(h.why)}${h.scene?` · сцена ${h.scene}`:""}</div>

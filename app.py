@@ -26,10 +26,10 @@ from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from studio import cover, cut, facts, feed, helpers, llm, maps, motion, publish, quality, shots, smart, score
+from studio import cover, cut, facts, feed, helpers, llm, maps, motion, publish, quality, shorts, shots, smart, score
 from studio.llm import GEMINI_KEY, post_retry
 
-VERSION = "5.9.1"
+VERSION = "5.10"
 BASE = Path(__file__).parent
 ROOT_DATA = Path(os.getenv("DATA_DIR", BASE / "data"))
 DATA = ROOT_DATA / "projects"
@@ -1047,6 +1047,92 @@ async def run_covers(pid: str, lang: str):
     except Exception as e:
         set_status(pid, "montage", "error", f"обложка: {e}")
         log(pid, f"Ошибка обложки: {e}")
+
+
+async def run_shorts(pid: str, lang: str):
+    """Один Short из готового сценария: история и экраны от модели, сверка с фильмом, голос, рисование."""
+    try:
+        p, d = load(pid), pdir(pid).resolve()
+        s, note = p["script"], lambda m: log(pid, m)
+        bad = {x["n"] for x in facts.problems(s, p.get("facts"))} if FACT_GATE else set()
+        scenes, have, menu = [sc for sc in s["scenes"] if sc["n"] not in bad], {}, []
+        for sc in scenes:
+            menu.append(f"Сцена {sc['n']}. {sc['narration']}")
+            for sh in shots.of_scene(sc):
+                img = d / "images" / f"{sh['key']}.png"
+                if img.exists():
+                    clip = next(iter(sorted((d / "clips").glob(f"{sh['key']}.*"))), img)
+                    have[sh["key"]] = (img, clip if clip.suffix.lower() not in cut.IMG else img)
+                    menu.append(f"  {sh['key']}: {sh['image_prompt'][:170]}")
+        if len(have) < 6:
+            raise RuntimeError("мало проверенных сцен с кадрами, нужно хотя бы 6 кадров")
+        old = [x["title"] for x in p.get("shorts") or []]
+        used = ("Эти истории уже взяты, выбери другую: " + "; ".join(old) + "\n") if old else ""
+        ask = shorts.PROMPT.format(angle=angle_of(p), film=s.get("title", ""), lang=VOICES[lang][0], used=used, scenes="\n".join(menu))
+        film, plan, extra = "\n".join(sc["narration"] for sc in scenes), None, ""
+        for go in range(3):
+            set_status(pid, "montage", "running", "Shorts: придумываю историю" if not go else "Shorts: исправляю текст")
+            data, meta = await llm.ask_json("script", ask + extra, shorts.SCHEMA, on_switch=note)
+            track(pid, "текст Shorts", meta)
+            try:
+                got = shorts.clean(data, set(have))
+            except ValueError as e:
+                extra = f"\n\nПрошлый вариант не подошёл: {e}. Сделай заново."
+                continue
+            set_status(pid, "montage", "running", "Shorts: сверяю каждую фразу с фильмом")
+            lines = [got["title"], *(b["say"] for b in got["beats"])]
+            data, meta = await llm.ask_json("facts", shorts.CHECK_PROMPT.format(
+                film=film, lines="\n".join(f"{i}. {x}" for i, x in enumerate(lines, 1))), shorts.CHECK_SCHEMA, on_switch=note)
+            track(pid, "проверка Shorts", meta)
+            seen = {x["n"]: x for x in data["lines"]}
+            wrong = [f"«{x}» — {(seen.get(i) or {}).get('why') or 'не проверено'}" for i, x in enumerate(lines, 1) if not (seen.get(i) or {}).get("ok")]
+            if not wrong:
+                plan = got
+                break
+            log(pid, "Shorts, правлю неточности: " + "; ".join(wrong)[:400])
+            extra = "\n\nПрошлый вариант: " + " / ".join(lines) + "\nИсправь неточности и верни весь ролик заново: " + "; ".join(wrong)
+        if not plan:
+            raise RuntimeError("не получился точный текст за три попытки, нажмите ещё раз")
+        sid = uuid.uuid4().hex[:6]
+        work, out = d / "work" / f"short_{sid}", d / "output"
+        shutil.rmtree(work, ignore_errors=True)
+        work.mkdir(parents=True)
+        out.mkdir(exist_ok=True)
+        try:
+            set_status(pid, "montage", "running", "Shorts: озвучиваю")
+            said = []
+            for i, b in enumerate(plan["beats"]):
+                f = work / f"{i:02d}.mp3"
+                for go in range(3):
+                    try:
+                        marks = await shorts.speak(b["say"], VOICES[lang][1], f)
+                        break
+                    except Exception as e:
+                        if go == 2:
+                            raise RuntimeError(f"edge-tts: {e}")
+                        await asyncio.sleep(2 * (go + 1))
+                said.append((marks, ffprobe_dur(f)))
+            beats = shorts.timeline(plan["beats"], said)
+            for i, b in enumerate(beats):
+                img, media = have[b["shot"]]
+                b.update(image=str(img), media=str(media), sound=str(work / f"{i:02d}.mp3"))
+            total = beats[-1]["start"] + beats[-1]["dur"]
+            set_status(pid, "montage", "running", f"Shorts: рисую {total:.0f} сек, это несколько минут")
+            mood = [{"dur": total * .4, "mood": "tension"}, {"dur": total * .6, "mood": "battle"}]
+            await asyncio.to_thread(score.make, mood, total, work / "music.wav", int(sid, 16))
+            name = f"short_{lang}_{sid}.mp4"
+            await asyncio.to_thread(shorts.render, {"beats": beats, "music": str(work / "music.wav"), "full": shorts.FULL[lang],
+                                                    "brand": "STEPPE CHRONICLES"}, out / name)
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+        item = {"id": sid, "lang": lang, "file": name, "dur": round(total, 1), "title": plan["title"], "why": plan["why"],
+                "text": shorts.describe(plan), "lines": [b["say"] for b in plan["beats"]]}
+        mutate(pid, lambda p: p.setdefault("shorts", []).insert(0, item))
+        set_status(pid, "montage", "done", f"Shorts готов: {plan['title']}")
+        log(pid, f"Shorts {lang} готов, {total:.0f} сек: {plan['title']}")
+    except Exception as e:
+        set_status(pid, "montage", "error", f"Shorts: {e}")
+        log(pid, f"Ошибка Shorts: {e}")
 
 
 THUMB_PROMPT = """YouTube thumbnail background, 16:9, for a history documentary titled "{title}".
@@ -2257,6 +2343,24 @@ def make_covers(pid: str, lang: str, bg: BackgroundTasks):
     if not (pdir(pid) / "output" / "thumbnail.png").exists():
         raise HTTPException(400, "Сначала нарисуйте фон обложки")
     launch(bg, pid, "montage", run_covers, lang, msg="обложка в очереди")
+    return {"ok": True}
+
+
+@app.post("/api/projects/{pid}/shorts/{lang}")
+def make_short(pid: str, lang: str, bg: BackgroundTasks):
+    _need_script(pid, "script")
+    check_langs([lang])
+    launch(bg, pid, "montage", run_shorts, lang, msg="Shorts в очереди")
+    return {"ok": True}
+
+
+@app.delete("/api/projects/{pid}/shorts/{sid}")
+def drop_short(pid: str, sid: str):
+    it = next((x for x in load(pid).get("shorts") or [] if x["id"] == sid), None)
+    if not it:
+        raise HTTPException(404, "Нет такого Short")
+    mutate(pid, lambda p: p.__setitem__("shorts", [x for x in p["shorts"] if x["id"] != sid]))
+    (pdir(pid) / "output" / it["file"]).unlink(missing_ok=True)
     return {"ok": True}
 
 
