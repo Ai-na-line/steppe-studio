@@ -370,13 +370,19 @@ function vMontage(){const m=P.music,seo=P.seo||{},lk=P.look;panel(`<h2>Монт�
   <div class="row" style="margin-top:8px"><label class="drop" style="flex:1">${m?"заменить файлом":"загрузить mp3 / wav / m4a"}<input type="file" hidden accept="audio/*" onchange="musicUp(this.files[0])"></label>
 </div>
   <p class="sub">После смены музыки соберите видео ещё раз.</p>
-  </div><div class="card"><h2>Превью для YouTube → Canva</h2>
-  <p class="sub">Модель рисует фон превью без текста, с местом под заголовок. Варианты надписи — в SEO-пакете.</p>
-  <div class="row"><button onclick="act('thumbnail')" ${P.script?"":"disabled"}>${P.has_thumb?"Перерисовать фон":"Нарисовать фон превью"}</button>
-   ${P.has_thumb?`<a href="/files/${P.id}/output/thumbnail.png" download="thumbnail.png"><button class="ghost">Скачать</button></a>`:""}
-   <a href="https://www.canva.com/" target="_blank"><button class="ghost">Открыть Canva</button></a>
-   ${P.script?`<span class="sub">Заголовок: <b>${esc(P.script.title)}</b></span>`:""}</div>
-  ${P.has_thumb?`<img src="/files/${P.id}/output/thumbnail.png?t=${P.updated}" style="width:100%;max-width:520px;border-radius:8px;margin-top:10px">`:""}`);}
+  </div><div class="card"><h2>Обложка для YouTube</h2>
+  <p class="sub">Художник рисует фон, Studio сама придумывает три цепляющие надписи по сценам ролика и ставит их на фон. Выберите лучшую или впишите свою. Все три пригодятся: YouTube умеет сравнивать обложки между собой.</p>
+  <div class="row">${P.has_thumb?langs().map(l=>`<button onclick="act('covers/${l}')">${(P.covers||{})[l]?"Придумать другие надписи":"Сделать обложку"} (${l})</button>`).join(""):""}
+   <button class="${P.has_thumb?"ghost":""}" onclick="act('thumbnail')" ${P.script?"":"disabled"}>${P.has_thumb?"Перерисовать фон":"Нарисовать фон"}</button>
+   ${P.has_thumb?`<a href="/files/${P.id}/output/thumbnail.png" download="thumbnail.png"><button class="ghost">Скачать фон</button></a>`:""}</div>
+  ${langs().filter(l=>(P.covers||{})[l]).map(l=>coverGrid(l,P.covers[l])).join("")||(P.has_thumb?`<img src="/files/${P.id}/output/thumbnail.png?t=${P.updated}" alt="Фон обложки" style="width:100%;max-width:520px;border-radius:8px;margin-top:10px">`:"")}`);}
+const langs=()=>P.audio_langs.length?P.audio_langs:["en"];
+function coverGrid(l,c){return`<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:14px;margin-top:14px">${c.items.map((h,i)=>{const u=`/files/${P.id}/output/${h.file}?t=${P.updated}`,on=i==c.pick;
+  return`<div style="background:#0f0d0a;border-radius:8px;padding:8px;border:2px solid ${on?"var(--gold)":"transparent"}"><a href="${u}" target="_blank"><img src="${u}" alt="${esc(h.text)}" style="width:100%;border-radius:6px"></a>
+   <div class="sub" style="font-size:12px;margin:6px 0">${esc(h.why)}${h.scene?` · сцена ${h.scene}`:""}</div>
+   <div class="row">${on?'<b style="color:var(--gold)">Выбрана</b>':`<button onclick="coverSet('${l}',${i})">Выбрать</button>`}<button class="ghost" onclick="coverText('${l}',${i})">Свой текст</button><select aria-label="Стиль обложки" onchange="coverSet('${l}',${i},{style:this.value})">${Object.entries(CFG.cover_styles).map(([k,n])=>`<option value="${k}" ${k==h.style?"selected":""}>${esc(n)}</option>`).join("")}</select><a href="${u}" download="${P.id}-${h.file}"><button class="ghost">Скачать</button></a></div></div>`}).join("")}</div>`}
+async function coverSet(l,i,body){try{await api(`/api/projects/${P.id}/covers/${l}/${i}`,{method:"PUT",body:JSON.stringify(body||{})})}catch(e){alert(e.message)}await refresh()}
+async function coverText(l,i){const h=P.covers[l].items[i],text=prompt("Надпись на обложке, 2–4 слова:",h.text);if(!text)return;const accent=prompt("Какое слово выделить жёлтым?",text.trim().split(/\s+/).pop());if(accent!==null)await coverSet(l,i,{text,accent})}
 async function musicUp(file){if(!file)return;const fd=new FormData();fd.append("file",file);try{await api(`/api/projects/${P.id}/music`,{method:"POST",body:fd})}catch(e){alert(e.message)}await refresh()}
 async function musicSet(enabled,volume){try{await api(`/api/projects/${P.id}/music`,{method:"PUT",body:JSON.stringify({enabled,volume:volume??P.music.volume})})}catch(e){alert(e.message)}await refresh()}
 async function musicOff(){await api(`/api/projects/${P.id}/music`,{method:"DELETE"});await refresh()}

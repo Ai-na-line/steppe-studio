@@ -15,7 +15,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from studio import llm, quality, smart  # noqa: E402
+from studio import cover, llm, quality, smart  # noqa: E402
 
 
 # ---------- чистая логика ----------
@@ -54,7 +54,7 @@ def test_claude_schemas_are_strict():
         if s.get("type") == "array":
             walk(s["items"])
     for sch in (smart.SUMMARY_SCHEMA, smart.SCRIPT_SCHEMA, smart.REVIEW_SCHEMA, smart.TRANSLATE_SCHEMA,
-                smart.SEO_SCHEMA, quality.FRAMES_SCHEMA):
+                smart.SEO_SCHEMA, quality.FRAMES_SCHEMA, cover.HOOKS_SCHEMA):
         walk(sch)
 
 
@@ -138,6 +138,8 @@ async def fake_ask(task, prompt, schema, parts=None, on_switch=None):
     elif task == "translate":
         src = json.loads(prompt.split("ВХОД:\n", 1)[1])
         data = {"lines": [f"RU {x}" for x in src]}
+    elif task == "seo" and schema is cover.HOOKS_SCHEMA:
+        data = {"hooks": [{"text": f"The retreat was bait {i}", "accent": "bait", "scene": 1, "why": "поворот"} for i in range(4)]}
     elif task == "seo":
         data = {"titles": ["T1", "T2"], "description": "desc", "tags": ["a"], "pinned_comment": "q?",
                 "thumbnail_text": ["X"], "chapters": [{"chapter": c, "title": c + "!"} for c in
@@ -246,7 +248,7 @@ def test_full_pipeline(studio):
 
     p = c.get(f"/api/projects/{pid}").json()
     assert p["spent_usd"] > 0.3  # 7 кадров по $0.05 + вызовы моделей
-    assert c.get("/healthz").json()["version"] == "5.7"
+    assert c.get("/healthz").json()["version"] == "5.8"
     cfg = c.get("/api/config").json()
     assert cfg["keys"]["claude"] and cfg["labels"]["script"].startswith("Claude")
 

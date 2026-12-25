@@ -25,10 +25,10 @@ from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from studio import cut, facts, feed, helpers, llm, maps, motion, quality, shots, smart, score
+from studio import cover, cut, facts, feed, helpers, llm, maps, motion, quality, shots, smart, score
 from studio.llm import GEMINI_KEY, post_retry
 
-VERSION = "5.7"
+VERSION = "5.8"
 BASE = Path(__file__).parent
 ROOT_DATA = Path(os.getenv("DATA_DIR", BASE / "data"))
 DATA = ROOT_DATA / "projects"
@@ -1014,10 +1014,35 @@ async def run_thumb(pid: str):
         (out / "thumbnail.png").write_bytes(png)
         add_cost(pid, "превью", IMAGE_PROVIDER, IMAGE_MODEL, IMAGE_PRICE_USD)
         set_status(pid, "montage", "done", "превью готово")
-        log(pid, "Превью для Canva готово")
+        log(pid, "Фон обложки готов")
+        for lang, c in (load(pid).get("covers") or {}).items():      # надписи прежние, фон новый
+            await asyncio.to_thread(cover.make, out, lang, c["items"])
     except Exception as e:
         set_status(pid, "montage", "error", str(e))
         log(pid, f"Ошибка превью: {e}")
+
+
+async def run_covers(pid: str, lang: str):
+    """Три обложки с цепляющей надписью: тексты придумывает модель, рисует сервер."""
+    try:
+        p = load(pid)
+        s, out = p["script"], pdir(pid) / "output"
+        set_status(pid, "montage", "running", f"Придумываю надписи для обложки ({lang})…")
+        title = (((p.get("seo") or {}).get(lang) or {}).get("titles") or [s.get("title", "")])[0]
+        data, meta = await llm.ask_json("seo", cover.HOOKS_PROMPT.format(
+            angle=angle_of(p), lang=VOICES[lang][0], title=title,
+            scenes="\n".join(f"{sc['n']}. {sc['narration']}" for sc in s["scenes"])), cover.HOOKS_SCHEMA, on_switch=lambda m: log(pid, m))
+        track(pid, f"надписи обложки {lang}", meta)
+        items = cover.hooks(data, len(s["scenes"]))
+        if not items:
+            raise RuntimeError("модель не дала ни одной годной надписи, попробуйте ещё раз")
+        await asyncio.to_thread(cover.make, out, lang, items)
+        mutate(pid, lambda p: p.setdefault("covers", {}).__setitem__(lang, {"items": items, "pick": 0}))
+        set_status(pid, "montage", "done", f"обложки готовы: {len(items)}")
+        log(pid, "Обложки: " + " / ".join(h["text"] for h in items))
+    except Exception as e:
+        set_status(pid, "montage", "error", f"обложка: {e}")
+        log(pid, f"Ошибка обложки: {e}")
 
 
 THUMB_PROMPT = """YouTube thumbnail background, 16:9, for a history documentary titled "{title}".
@@ -1470,6 +1495,11 @@ async def run_autopilot(pid: str, o: AutoReq):
             for lang in o.langs:
                 step(f"SEO-пакет {lang}")
                 await run_seo(pid, lang)
+        if o.thumbnail and (d / "output" / "thumbnail.png").exists() and llm.providers_for("seo"):
+            for lang in o.langs:
+                if lang not in (load(pid).get("covers") or {}):
+                    step(f"обложка {lang}")
+                    await run_covers(pid, lang)
         spent = sum(c["usd"] for c in load(pid).get("costs", []))
         step(f"готово: видео {', '.join(o.langs)} собрано, расходы проекта ≈ ${spent:.2f}", "done")
     except Exception as e:
@@ -1547,7 +1577,7 @@ def config():
             "image_provider": IMAGE_PROVIDER, "image_usd": IMAGE_PRICE_USD,
             "veo_model": VEO_MODEL, "veo_clip_usd": round(8 * VEO_PRICE_PER_SEC, 2),
             "script_review": SCRIPT_REVIEW, "ken_burns": KEN_BURNS, "live": motion.ready(),
-            "genres": {k: v[0] for k, v in feed.GENRES.items()}}
+            "genres": {k: v[0] for k, v in feed.GENRES.items()}, "cover_styles": {k: v["name"] for k, v in cover.STYLES.items()}}
 
 
 @app.get("/api/projects")
@@ -2102,6 +2132,48 @@ def thumbnail(pid: str, bg: BackgroundTasks):
     return {"ok": True}
 
 
+@app.post("/api/projects/{pid}/covers/{lang}")
+def make_covers(pid: str, lang: str, bg: BackgroundTasks):
+    _need_script(pid, "seo")
+    check_langs([lang])
+    if not (pdir(pid) / "output" / "thumbnail.png").exists():
+        raise HTTPException(400, "Сначала нарисуйте фон обложки")
+    launch(bg, pid, "montage", run_covers, lang, msg="обложка в очереди")
+    return {"ok": True}
+
+
+class CoverEdit(BaseModel):
+    text: str | None = Field(None, min_length=1, max_length=60)
+    accent: str = Field("", max_length=60)
+    style: str = ""
+
+
+@app.put("/api/projects/{pid}/covers/{lang}/{i}")
+def edit_cover(pid: str, lang: str, i: int, req: CoverEdit):
+    """Выбрать обложку; если прислан текст или стиль — сначала перерисовать её."""
+    c = (load(pid).get("covers") or {}).get(lang)
+    if not c or not 0 <= i < len(c["items"]):
+        raise HTTPException(404, "Такой обложки нет")
+    h, out = dict(c["items"][i]), pdir(pid) / "output"
+    if req.text:
+        h.update(text=cover.tidy(req.text), accent=req.accent.strip(), why="ваш текст")
+        if not h["text"]:
+            raise HTTPException(400, "Пустая надпись")
+    if req.style:
+        if req.style not in cover.STYLES:
+            raise HTTPException(400, "Нет такого стиля")
+        h["style"] = req.style
+    if req.text or req.style:
+        cover.draw(out / "thumbnail.png", h["text"], h["accent"], out / h["file"], h.get("style", "udar"), cover.hero(out / "thumbnail.png"))
+
+    def f(p):
+        c = p["covers"][lang]
+        c["pick"] = i
+        c["items"][i] = h
+    mutate(pid, f)
+    return {"ok": True}
+
+
 @app.post("/api/projects/{pid}/seo/{lang}")
 def seo(pid: str, lang: str, bg: BackgroundTasks):
     if not load(pid).get("script"):
@@ -2180,7 +2252,7 @@ CAPCUT_README = """КАК СОБРАТЬ В CAPCUT
 5. Переходы, эффекты, правки — как обычно. Экспорт 1080p.
 02_voice — чистая озвучка по сценам (если захотите пересобрать сцену).
 03_frames — исходные кадры (для превью в Canva или замены сцены).
-thumbnail.png — фон для превью: откройте в Canva → шаблон YouTube Thumbnail → добавьте заголовок.
+cover.jpg — готовая обложка для YouTube (если делали). thumbnail.png — её фон без надписи.
 seo_{lang}.txt — названия, описание с главами, теги и текст для превью (если делали SEO-пакет).
 """
 
@@ -2196,6 +2268,7 @@ def capcut_pack(pid: str, lang: str):
         raise HTTPException(400, f"Сначала соберите видео на языке {lang} (этап Монтаж)")
     p = load(pid)
     zpath = d / "output" / f"capcut_{lang}.zip"
+    cov = (p.get("covers") or {}).get(lang)
     with zipfile.ZipFile(zpath, "w", zipfile.ZIP_STORED) as z:
         for f in segs:
             if (work / f"k{f.stem}.mp4").exists():      # заставка главы встаёт перед своей сценой
@@ -2206,7 +2279,7 @@ def capcut_pack(pid: str, lang: str):
         for f in sorted((d / "images").glob("*.png")) if (d / "images").exists() else []:
             z.write(f, f"03_frames/frame_{f.stem}.png")
         for name, arc in ((f"subs_{lang}.srt", f"subtitles_{lang}.srt"), ("thumbnail.png", "thumbnail.png"),
-                          (f"seo_{lang}.txt", f"seo_{lang}.txt")):
+                          (f"seo_{lang}.txt", f"seo_{lang}.txt"), *([(cov["items"][cov["pick"]]["file"], "cover.jpg")] if cov else [])):
             if (d / "output" / name).exists():
                 z.write(d / "output" / name, arc)
         mus = music_file(d, p) or (work / "score.wav" if (work / "score.wav").exists() else None)
