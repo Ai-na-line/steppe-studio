@@ -29,7 +29,7 @@ from pydantic import BaseModel, Field
 from studio import cover, cut, facts, feed, helpers, llm, maps, motion, publish, quality, shorts, shots, smart, score
 from studio.llm import GEMINI_KEY, post_retry
 
-VERSION = "5.10.1"
+VERSION = "5.10.2"
 BASE = Path(__file__).parent
 ROOT_DATA = Path(os.getenv("DATA_DIR", BASE / "data"))
 DATA = ROOT_DATA / "projects"

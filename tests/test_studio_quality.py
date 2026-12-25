@@ -88,3 +88,12 @@ def test_no_check_no_montage(film, monkeypatch):
     monkeypatch.setattr(app.llm, "ask_json", down)
     p = auto()
     assert p["autopilot"]["state"] == "error" and "перегружен" in p["status"]["images"]["msg"] and not p["outputs"]
+
+
+def test_mechanics_error_is_a_known_kind():
+    from studio import llm, quality
+    row = {"key": "005_3", "seen": "x", "fix": "crew on the target side",
+           "problems": [{"kind": "logic", "severe": True, "what": "тянут не с той стороны"}]}
+    data = llm.check(quality.FRAMES_SCHEMA, {"frames": [row]})
+    assert quality.read(data, ["005_3"])["005_3"]["bad"]
+    assert "- logic:" in quality.ask_text({}, {}, ["005_3"], "x")
