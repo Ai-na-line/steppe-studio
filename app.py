@@ -29,7 +29,7 @@ from pydantic import BaseModel, Field
 from studio import cover, cut, facts, feed, helpers, llm, maps, motion, publish, quality, shots, smart, score
 from studio.llm import GEMINI_KEY, post_retry
 
-VERSION = "5.9"
+VERSION = "5.9.1"
 BASE = Path(__file__).parent
 ROOT_DATA = Path(os.getenv("DATA_DIR", BASE / "data"))
 DATA = ROOT_DATA / "projects"
@@ -681,10 +681,13 @@ def flow_plan(p: dict) -> list[dict]:
         for sh in got[:count]:
             if (d / "images" / f"{sh['key']}.png").exists() and not list((d / "clips").glob(f"{sh['key']}.*")):
                 score_, why = motion.flow_score(sh, sc["n"] == 1 and sh["s"] == 1, new and sh["s"] == 1)
-                out.append({"key": sh["key"], "n": sc["n"], "s": sh["s"], "beat": sh["beat"], "score": score_, "why": why, "prompt": shots.flow_prompt(sh),
+                tough = motion.hard(sh)
+                if tough:
+                    score_, why = score_ + 3, tough if why == motion.CALM else f"{tough}, {why}"
+                out.append({"key": sh["key"], "who": "flow" if tough else "laptop", "n": sc["n"], "s": sh["s"], "beat": sh["beat"], "score": score_, "why": why, "prompt": shots.flow_prompt(sh),
                             "image": f"/files/{p['id']}/images/{sh['key']}.png", "save_as": f"scene-{sh['key'].replace('_', '-')}.mp4"})
-    best = motion.pick(out, FLOW_PER_DAY)
-    return sorted(({**c, "pick": c["key"] in best} for c in out), key=lambda c: (not c["pick"], -c["score"], c["key"]))
+    best = motion.pick([c for c in out if c["who"] == "flow"], FLOW_PER_DAY)
+    return sorted(({**c, "pick": c["key"] in best} for c in out), key=lambda c: (not c["pick"], c["who"] != "laptop", -c["score"], c["key"]))
 
 
 CARD_SEC = 3.2      # заставка главы
@@ -2135,7 +2138,7 @@ def storyboard(pid: str, req: StoryReq, bg: BackgroundTasks):
 
 @app.get("/api/projects/{pid}/flow-queue")
 def flow_queue(pid: str):
-    """Что оживить во Flow: первыми планы, где настоящее движение важнее всего (pick), остальное Studio оживит сама."""
+    """Что оживить во Flow: сложные кадры — Flow (pick — на сегодня), простые — свой ноутбук (who)."""
     q = flow_plan(load(pid))
     return {"count": len(q), "queue": q}
 

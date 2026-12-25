@@ -95,6 +95,11 @@ def test_motion_words_and_flow_choice():
     assert motion.effects({"image_prompt": "Campfire inside a yurt, snow outside"}) == ["fire", "indoor"]
     ride, sit = {"motion_prompt": "Riders gallop across the plain."}, {"motion_prompt": "Slow push in on the map."}
     assert motion.flow_score(ride, False, False)[0] > motion.flow_score(sit, False, False)[0] == 0
+    # толпа и стройка — Flow, руки, один герой и пустая улица — ноутбук
+    assert motion.hard({"image_prompt": "Wide view of the city under construction, thousands of workers"})
+    assert motion.hard({"image_prompt": "Two rival Mongol armies facing each other across a valley"})
+    assert not motion.hard({"image_prompt": "Extreme close-up of rough hands sharpening an iron arrowhead, warriors far behind"})
+    assert not motion.hard({"image_prompt": "An abandoned bazaar street, distant smoke, no people"})
     c = [{"key": "001", "n": 1, "score": 6}, {"key": "001_2", "n": 1, "score": 9}, {"key": "004", "n": 4, "score": 5}, {"key": "005", "n": 5, "score": 0}]
     assert motion.pick(c, 5) == ["001_2", "004"] and motion.pick(c, 1) == ["001_2"]
 

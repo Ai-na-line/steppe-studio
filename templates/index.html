@@ -318,8 +318,12 @@ function vScenes(){const s=P.script;if(!s)return panel("<h2>Анимация</h2
      ${f?(isImg(f)?`<img src="${url}" alt="">`:`<video src="${url}" muted preload="metadata"></video>`)+"<br>заменить":im?`<img src="/files/${P.id}/images/${im}?t=${P.updated}" alt="" loading="lazy" style="opacity:.45"><br>клипа нет`:"нет ни кадра, ни клипа"}
      <input type="file" hidden accept="video/*,image/*" onchange="upF(this.files[0],'${h.key}')"></label>
     <div class="row"><button class="ghost" style="padding:3px 10px" data-t="${esc(flowPrompt(h))}" onclick="cp(this)">промпт для Flow</button>${i||!im?"":`<button class="ghost" style="padding:3px 10px" onclick="veoOne(${c.n})">Veo</button>`}</div></div>`}).join("")}</div>`).join("")}`);flowBest()}
-async function flowBest(){let q;try{q=(await api(`/api/projects/${P.id}/flow-queue`)).queue.filter(x=>x.pick)}catch(e){return}const b=$("#flowBest");if(!b||!q.length)return;
-  b.innerHTML=`<h3>Сюда стоит потратить бонусы сегодня</h3><p class="sub">Остальные планы ${CFG.live?"Studio оживит сама и бесплатно":"пойдут кадром с движением камеры"}.</p>${q.map(x=>`<div class="row" style="margin:6px 0"><img src="${x.image}" alt="" style="width:120px;border-radius:6px"><span style="flex:1"><b>Сцена ${x.n}, план ${x.s}</b><br><span class="sub">${esc(x.why)}</span></span><button class="ghost" data-t="${esc(x.prompt)}" onclick="cp(this)">промпт для Flow</button></div>`).join("")}`}
+async function flowBest(){let all;try{all=(await api(`/api/projects/${P.id}/flow-queue`)).queue}catch(e){return}const b=$("#flowBest");if(!b||!all.length)return;
+  const line=x=>`<div class="row" style="margin:6px 0"><img src="${x.image}" alt="" loading="lazy" style="width:120px;border-radius:6px"><span style="flex:1"><b>Сцена ${x.n}, план ${x.s}</b><br><span class="sub">${esc(x.why)}</span></span><button class="ghost" data-t="${esc(x.prompt)}" onclick="cp(this)">промпт</button></div>`;
+  const now=all.filter(x=>x.pick),lap=all.filter(x=>x.who==="laptop"),later=all.filter(x=>x.who==="flow"&&!x.pick);
+  b.innerHTML=(now.length?`<h3>Во Flow сегодня: сложные кадры</h3><p class="sub">Толпа, стройка, много деталей: на них стоит потратить бонусы.</p>${now.map(line).join("")}`:"")
+   +(lap.length?`<h3>На свой ноутбук: простые кадры</h3><p class="sub">Один-два героя, руки, предметы, природа. Бонусы не тратятся.</p>${lap.map(line).join("")}`:"")
+   +(later.length?`<p class="sub">Ещё сложных кадров на следующие дни: ${later.length} (${later.map(x=>`${x.n}-${x.s}`).join(", ")}). Пока клипа нет, ${CFG.live?"Studio оживит кадр сама":"кадр пойдёт с движением камеры"}.</p>`:"")}
 const isImg=f=>[".png",".jpg",".jpeg",".webp"].some(x=>f.toLowerCase().endsWith(x));
 const noDot=t=>{t=t.trim();return t.endsWith(".")?t.slice(0,-1):t};
 const flowPrompt=h=>`${noDot(h.motion_prompt)}. Single continuous shot, realistic cinematic footage, no text on screen. Audio: ${noDot(h.sound||"natural ambient sound")}. No music, no speech.`;

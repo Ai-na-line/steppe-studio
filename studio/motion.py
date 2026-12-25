@@ -66,6 +66,26 @@ ACT = {
 }
 
 
+CALM = "хватит бесплатного движения"
+
+# сложный кадр: ноутбук путает толпу, строй и мелкие детали, такое отдаём во Flow
+HARD = {
+    "толпа, много людей": r"thousands|hundreds|dozens?|crowd\w*|army|armies|columns?|formation|cavalry|horsemen|riders|archers|warriors|soldiers|workers|"
+                          r"peasants|nobles|princes|merchants|guards|tribes|caravan|gathering|team of",
+    "большая постройка": r"siege engines?|trebuchets?|scaffold\w*|palaces?|city walls?|fortress|under construction",
+}
+CLOSE = r"close[- ]?up|close shot|over-the-shoulder|\bhands?\b|solitary|lone\b|portrait"
+
+
+def hard(sh: dict) -> str:
+    """Почему кадр сложный для ноутбука; пусто — ноутбук справится. Крупный план прощает толпу на фоне."""
+    text = sh.get("image_prompt", "")
+    text = re.sub(r"\bno [a-z ]+", " ", text, flags=re.I)              # «no people» толпой не считаем
+    if re.search(CLOSE, text.split(",")[0], re.I):
+        return ""
+    return ", ".join(name for name, rx in HARD.items() if re.search(rf"\b(?:{rx})\b", text, re.I))
+
+
 def flow_score(sh: dict, first: bool, new_chapter: bool) -> tuple[int, str]:
     text, score, why = sh.get("motion_prompt", ""), 0, []
     for name, (rx, w) in ACT.items():
@@ -78,7 +98,7 @@ def flow_score(sh: dict, first: bool, new_chapter: bool) -> tuple[int, str]:
     elif new_chapter:
         score += 2
         why.append("начало главы")
-    return score, ", ".join(why) or "хватит бесплатного движения"
+    return score, ", ".join(why) or CALM
 
 
 def pick(cands: list, count: int) -> list:

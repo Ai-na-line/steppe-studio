@@ -37,7 +37,7 @@ async def ask(task, prompt, schema, parts=None, on_switch=None):
         return await fake_ask(task, prompt, schema, parts, on_switch)
     src = json.loads(prompt.split("СЦЕНЫ:\n", 1)[1])
     data = {"scenes": [{"n": x["n"], "sound": "wind", "shots": [
-        {"beat": f"деталь {k}", "image_prompt": f"img {x['n']} {k}", "motion_prompt": "push in.", "sound": "hooves"}
+        {"beat": f"деталь {k}", "image_prompt": f"img {x['n']} {k}" + (" Mongol army" if x['n'] % 2 == 0 else ""), "motion_prompt": "push in.", "sound": "hooves"}
         for k in (2, 3)]} for x in src]}
     shots_schema = shots.STORYBOARD_SCHEMA
     assert schema is shots_schema
@@ -76,7 +76,7 @@ def test_storyboard_to_video(studio, monkeypatch):  # noqa: F811
         q = c.get(f"/api/projects/{pid}/flow-queue").json()
     best = [x for x in q["queue"] if x["pick"]]
     assert q["count"] == 17 and q["queue"][:len(best)] == best and 1 <= len(best) <= app.FLOW_PER_DAY
-    assert len({x["n"] for x in best}) == len(best)
+    assert len({x["n"] for x in best}) == len(best) and all(x["who"] == "flow" for x in best)
     extra = next(x for x in q["queue"] if x["key"] == "001_2")
     assert extra["save_as"] == "scene-001-2.mp4" and "Audio: hooves" in extra["prompt"]
 
