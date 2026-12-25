@@ -73,7 +73,7 @@ def gemini_ready() -> bool:
 
 def providers_for(task: str) -> list[str]:
     """Порядок провайдеров для задачи: первый — основной, второй — запасной."""
-    if task == "summary":  # видео смотрит только Gemini
+    if task in ("summary", "frames"):  # видео и кадры смотрит только Gemini
         return ["gemini"]
     if TEXT_PROVIDER == "gemini":
         order = ["gemini", "claude"]

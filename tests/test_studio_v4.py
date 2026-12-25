@@ -15,7 +15,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from studio import llm, smart  # noqa: E402
+from studio import llm, quality, smart  # noqa: E402
 
 
 # ---------- чистая логика ----------
@@ -54,7 +54,7 @@ def test_claude_schemas_are_strict():
         if s.get("type") == "array":
             walk(s["items"])
     for sch in (smart.SUMMARY_SCHEMA, smart.SCRIPT_SCHEMA, smart.REVIEW_SCHEMA, smart.TRANSLATE_SCHEMA,
-                smart.SEO_SCHEMA):
+                smart.SEO_SCHEMA, quality.FRAMES_SCHEMA):
         walk(sch)
 
 
@@ -80,7 +80,7 @@ def test_providers_routing(monkeypatch):
     monkeypatch.setattr(llm, "ANTHROPIC_KEY", "x")
     monkeypatch.setattr(llm, "GEMINI_KEY", "y")
     monkeypatch.setattr(llm, "TEXT_PROVIDER", "auto")
-    assert llm.providers_for("summary") == ["gemini"]
+    assert llm.providers_for("summary") == llm.providers_for("frames") == ["gemini"]
     assert llm.providers_for("script") == ["claude", "gemini"]
     monkeypatch.setattr(llm, "ANTHROPIC_KEY", "")
     assert llm.providers_for("script") == ["gemini"]
@@ -115,6 +115,10 @@ def fake_script(n):
                         "image_prompt": f"img {i}", "motion_prompt": "slow push"} for i in range(1, n + 1)]}
 
 
+def frame_keys(prompt):
+    return prompt.rsplit("на каждый ключ: ", 1)[1].rstrip(".").split(", ")
+
+
 async def fake_ask(task, prompt, schema, parts=None, on_switch=None):
     meta = {"provider": "claude", "model": "claude-opus-5-5", "usd": 0.01, "tokens": 100}
     if task == "summary":
@@ -129,6 +133,8 @@ async def fake_ask(task, prompt, schema, parts=None, on_switch=None):
                                 "image_prompt": "img 1 revised", "motion_prompt": "push"}], "revised_hook": "H2"}
     elif task == "maps":
         data = {"maps": []}
+    elif task == "frames":
+        data = {"frames": [{"key": k, "seen": "кадр", "problems": [], "fix": ""} for k in frame_keys(prompt)]}
     elif task == "translate":
         src = json.loads(prompt.split("ВХОД:\n", 1)[1])
         data = {"lines": [f"RU {x}" for x in src]}
@@ -240,7 +246,7 @@ def test_full_pipeline(studio):
 
     p = c.get(f"/api/projects/{pid}").json()
     assert p["spent_usd"] > 0.3  # 7 кадров по $0.05 + вызовы моделей
-    assert c.get("/healthz").json()["version"] == "5.5"
+    assert c.get("/healthz").json()["version"] == "5.6"
     cfg = c.get("/api/config").json()
     assert cfg["keys"]["claude"] and cfg["labels"]["script"].startswith("Claude")
 

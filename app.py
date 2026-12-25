@@ -25,10 +25,10 @@ from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from studio import cut, facts, feed, llm, maps, motion, shots, smart, score
+from studio import cut, facts, feed, llm, maps, motion, quality, shots, smart, score
 from studio.llm import GEMINI_KEY, post_retry
 
-VERSION = "5.5"
+VERSION = "5.6"
 BASE = Path(__file__).parent
 ROOT_DATA = Path(os.getenv("DATA_DIR", BASE / "data"))
 DATA = ROOT_DATA / "projects"
@@ -837,7 +837,8 @@ def missing_images(p: dict) -> list[str]:
             not (d / "images" / f"{sh['key']}.png").exists() and not list((d / "clips").glob(f"{sh['key']}.*")))]
 
 
-async def run_images(pid: str, only: str | None = None, force: bool = False):
+async def run_images(pid: str, only: str | None = None, force: bool = False, notes: dict | None = None):
+    """notes — {план: что исправить}: перерисовать только эти планы, прежние кадры уходят в архив."""
     d = pdir(pid)
     imgdir = d / "images"
     imgdir.mkdir(exist_ok=True)
@@ -850,12 +851,15 @@ async def run_images(pid: str, only: str | None = None, force: bool = False):
     failed = []
     try:
         todo = [sh for sh in plan if sh["key"] == only] if only else \
+            [sh for sh in plan if sh["key"] in notes] if notes else \
             [sh for sh in plan if force or not (imgdir / f"{sh['key']}.png").exists() or sh["key"] in stale]
         for k, sh in enumerate(todo, 1):
             key = sh["key"]
             set_status(pid, "images", "running", f"Кадр {key} ({k}/{len(todo)})")
             prompt = (f"{style}\n\nScene: {sh['image_prompt']}\n\n"
                       "Cinematic 16:9 film still, photorealistic, no text, no captions, no watermark.")
+            if notes:
+                prompt += "\n\n" + notes[key]
             # образец: для плана сцены — её главный кадр (те же герои), для сцены — кадр 1 (стиль ролика)
             ref_path = imgdir / (f"{sh['n']:03d}.png" if sh["s"] > 1 else "001.png")
             ref = ref_path.read_bytes() if key != "001" and ref_path.exists() else None
@@ -867,6 +871,9 @@ async def run_images(pid: str, only: str | None = None, force: bool = False):
                 if len(failed) >= 3 and len(failed) == k:
                     raise RuntimeError(f"три кадра подряд не получились, остановился. {failed[-1]}")
                 continue
+            if notes and (imgdir / f"{key}.png").exists():
+                (d / "archive" / "images").mkdir(parents=True, exist_ok=True)
+                os.replace(imgdir / f"{key}.png", d / "archive" / "images" / f"{key}_{int(time.time())}.png")
             (imgdir / f"{key}.png").write_bytes(png)
             fpv = smart.image_fp(s, sh)
             mutate(pid, lambda p: p["assets"]["images"].__setitem__(shots.asset_key(key), fpv))
@@ -883,6 +890,79 @@ async def run_images(pid: str, only: str | None = None, force: bool = False):
     except Exception as e:
         set_status(pid, "images", "error", str(e))
         log(pid, f"Ошибка кадров ({IMAGE_PROVIDER}): {e}")
+
+
+def drawn_keys(p: dict) -> list[str]:
+    """Кадры, которые есть на диске и нужны ролику."""
+    d, skip = DATA / p["id"] / "images", not_needed(p["script"])
+    return [sh["key"] for sh in shots.of_script(p["script"]) if sh["key"] not in skip and (d / f"{sh['key']}.png").exists()]
+
+
+def frames_state(p: dict) -> dict:
+    return quality.state(p, DATA / p["id"] / "images", drawn_keys(p))
+
+
+async def check_frames(pid: str, force: bool = False) -> list[str]:
+    """Смотрит непроверенные кадры, сцена за сценой. Возвращает планы с грубыми ошибками."""
+    p = load(pid)
+    s, d = p["script"], DATA / pid / "images"
+    todo = set(drawn_keys(p)) - (set() if force else set(frames_state(p)))
+    scenes = [(sc, [sh for sh in shots.of_scene(sc) if sh["key"] in todo]) for sc in s["scenes"]]
+    scenes = [(sc, own) for sc, own in scenes if own]
+    for i, (sc, own) in enumerate(scenes, 1):
+        set_status(pid, "images", "running", f"Проверяю кадры сцены {sc['n']} ({i}/{len(scenes)})")
+        keys = [sh["key"] for sh in own]
+        marks = {k: quality.stamp(d / f"{k}.png") for k in keys}
+        parts = await asyncio.to_thread(quality.parts, [(sh, d / f"{sh['key']}.png") for sh in own])
+        data, meta = await llm.ask_json("frames", quality.ask_text(s, sc, keys, angle_of(p)), quality.FRAMES_SCHEMA, parts=parts)
+        track(pid, "контроль кадров", meta)
+        got = quality.read(data, keys)
+
+        def f(p):
+            rec = p.setdefault("frames", {})
+            for k, r in got.items():
+                rec[k] = {**r, "img": marks[k], "tries": rec.get(k, {}).get("tries", 0)}
+        mutate(pid, f)
+    p = load(pid)
+    st, total = frames_state(p), len(drawn_keys(p))
+    bad, left = quality.bad_keys(st), total - len(st)
+    msg = f"Проверено кадров {len(st)} из {total}" + (f", с ошибками {len(bad)}" if bad else "")
+    set_status(pid, "images", "waiting" if bad or left or missing_images(p) else "done", msg)
+    log(pid, f"Контроль кадров: {msg}" + (f" ({', '.join(bad)})" if bad else ""))
+    return bad
+
+
+async def fix_frames(pid: str, keys: list[str]) -> str:
+    """Перерисовывает забракованные кадры с указанием, что исправить, и проверяет их снова.
+    Возвращает текст ошибки, если часть кадров нарисовать не удалось: у них остаётся прежний кадр."""
+    st = frames_state(load(pid))
+    notes = {k: quality.redraw_note(st[k]) for k in keys if k in st}
+
+    def f(p):
+        for k in notes:
+            p["frames"][k]["tries"] = p["frames"][k].get("tries", 0) + 1
+    mutate(pid, f)
+    await run_images(pid, notes=notes)
+    drew = load(pid)["status"]["images"]
+    await check_frames(pid)
+    return drew["msg"] if drew["state"] == "error" else ""
+
+
+async def run_check_frames(pid: str, force: bool = False):
+    try:
+        await check_frames(pid, force)
+    except Exception as e:
+        set_status(pid, "images", "error", f"проверка кадров: {e}")
+        log(pid, f"Ошибка проверки кадров: {e}")
+
+
+async def run_fix_frames(pid: str):
+    try:
+        if err := await fix_frames(pid, quality.bad_keys(frames_state(load(pid)))):
+            set_status(pid, "images", "error", err)
+    except Exception as e:
+        set_status(pid, "images", "error", f"проверка кадров: {e}")
+        log(pid, f"Ошибка проверки кадров: {e}")
 
 
 def clip_count(d: Path, scenes: list) -> int:
@@ -1267,6 +1347,9 @@ async def run_seo(pid: str, lang: str):
 
 
 # ---------- автопилот ----------
+FRAME_TRIES = 2     # сколько раз автопилот сам перерисовывает один забракованный кадр
+
+
 class AutoReq(BaseModel):
     minutes: int = Field(8, ge=2, le=30)
     langs: list[str] = ["en"]
@@ -1350,6 +1433,28 @@ async def run_autopilot(pid: str, o: AutoReq):
             bare = [sc["n"] for sc in p["script"]["scenes"] if not scene_media(d, sc) and not sc.get("map")]
             if bare or (failed("images") and len(missing_images(p)) == len(missing)):
                 return step(f"остановлен на кадрах: нет ни одного плана у сцен {bare[:12]}", "error")
+        if llm.providers_for("frames"):
+            step("проверяю кадры")
+            await run_check_frames(pid)
+            while not failed("images"):
+                p = load(pid)
+                st = frames_state(p)
+                # на перерисовку: до двух попыток на кадр; план, где уже есть клип, решает человек
+                again = [k for k in quality.bad_keys(st) if st[k]["tries"] < FRAME_TRIES and not list((d / "clips").glob(f"{k}.*"))]
+                cost = len(again) * IMAGE_PRICE_USD
+                if not again or cost and (not o.paid or sum(c["usd"] for c in p.get("costs", [])) + cost > o.max_usd):
+                    break
+                step(f"перерисовываю кадры с ошибками: {', '.join(again)}")
+                await fix_frames(pid, again)
+            if failed("images"):
+                return step("остановлен на проверке кадров", "error")
+            p = load(pid)
+            st = frames_state(p)
+            bad = quality.bad_keys(st)
+            if bad:
+                return step(f"ждёт вас: посмотрите кадры {', '.join(bad[:12])} — в них осталась ошибка", "waiting")
+            if len(st) < len(drawn_keys(p)):
+                return step("остановлен: проверены не все кадры, запустите ещё раз", "error")
         step("озвучка: " + ", ".join(o.langs))
         await run_voice(pid, o.langs)
         if failed("voice"):
@@ -1516,6 +1621,8 @@ def get_project(pid: str):
     p["look"] = LookReq(**(p.get("look") or {})).model_dump()
     p["fact_problems"] = facts.problems(p.get("script"), p.get("facts"))
     p["fact_gate"] = FACT_GATE
+    p["frames"] = frames_state(p) if p.get("script") else {}
+    p["frame_check"] = bool(llm.providers_for("frames"))
     p["maps"] = {}
     for f in sorted((d / "maps").glob("[0-9][0-9][0-9]_*.mp4"), key=lambda f: f.stat().st_mtime) if (d / "maps").exists() else []:
         if ".part" not in f.name:
@@ -1690,7 +1797,7 @@ def _need_script(pid: str, task: str = ""):
     if not p.get("script"):
         raise HTTPException(400, "Нет сценария")
     if task and not llm.providers_for(task):
-        raise HTTPException(400, "Нет ключа ни Claude, ни Gemini")
+        raise HTTPException(400, "Для проверки кадров нужен ключ Gemini" if task == "frames" else "Нет ключа ни Claude, ни Gemini")
     return p
 
 
@@ -1817,6 +1924,34 @@ def images(pid: str, bg: BackgroundTasks, force: bool = False):
     if not load(pid).get("script"):
         raise HTTPException(400, "Нет сценария")
     launch(bg, pid, "images", run_images, None, force)
+    return {"ok": True}
+
+
+@app.post("/api/projects/{pid}/frames/check")
+def check_images(pid: str, bg: BackgroundTasks, force: bool = False):
+    _need_script(pid, "frames")
+    launch(bg, pid, "images", run_check_frames, force, msg="проверка кадров в очереди")
+    return {"ok": True}
+
+
+@app.post("/api/projects/{pid}/frames/fix")
+def fix_images(pid: str, bg: BackgroundTasks):
+    p = _need_script(pid, "frames")
+    if not quality.bad_keys(frames_state(p)):
+        raise HTTPException(400, "Кадров с ошибками нет: сначала проверьте кадры")
+    launch(bg, pid, "images", run_fix_frames, msg="перерисовываю кадры с ошибками")
+    return {"ok": True}
+
+
+@app.post("/api/projects/{pid}/frames/{key}/accept")
+def accept_frame(pid: str, key: str):
+    """Человек посмотрел кадр и решил, что он годится."""
+    def f(p):
+        if key not in (frames_state(p) if p.get("script") else {}):
+            raise HTTPException(404, "Этот кадр ещё не проверен")
+        p["frames"][key]["accepted"] = True
+    mutate(pid, f)
+    log(pid, f"Кадр {key} принят вручную")
     return {"ok": True}
 
 

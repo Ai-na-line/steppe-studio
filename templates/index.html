@@ -134,7 +134,8 @@ function team(){const S=P.status,s=P.script,sc=S.script,mo=S.montage,msg=x=>x.ms
    A("chief","Шеф-редактор","усиливает хук и темп","script",P.review,P.review&&`оценка ${P.review.score} из 10`,who=="chief",msg(sc)),
    A("director","Режиссёр","планы, карты и схемы боя","script",s&&(plan.length>s.scenes.length||maps),`${plan.length} планов, карт и вставок ${maps}`,who=="director",msg(sc)),
    A("historian","Историк","сверяет каждый факт","script",s&&!bad,bad?`ждёт вас: ${bad} не подтверждено`:"все факты подтверждены",who=="historian",msg(sc),s&&bad&&!busy()),
-   A("artist","Художник","рисует кадры","images",plan.length&&(im==plan.length||S.images.state=="done"),`${im} кадров из ${plan.length}`,run(S.images),msg(S.images)),
+   A("artist","Художник","рисует кадры","images",plan.length&&(im==plan.length||S.images.state=="done"),`${im} кадров из ${plan.length}`,run(S.images)&&!/провер/i.test(msg(S.images)),msg(S.images)),
+   A("control","Контролёр","ищет ошибки в кадрах","images",Object.keys(P.frames||{}).length&&!badFrames().length,badFrames().length?`ждёт вас: ошибок в кадрах ${badFrames().length}`:`проверено кадров: ${Object.keys(P.frames||{}).length}`,run(S.images)&&/провер/i.test(msg(S.images)),msg(S.images),badFrames().length&&!busy()),
    A("anim","Аниматор","оживляет кадры","scenes",cl||out,`${cl} клипов, остальное ${CFG.live?"оживляет Studio":"движением камеры"}`,run(S.scenes)||mw=="anim",run(S.scenes)?msg(S.scenes):msg(mo)),
    A("voice","Диктор","переводит и озвучивает","voice",P.audio_langs.length,"языки: "+P.audio_langs.join(", "),run(S.voice),msg(S.voice)),
    A("music","Композитор","сочиняет музыку","montage",out&&(P.look.score||P.music),"музыка в ролике",mw=="music",msg(mo)),
@@ -257,14 +258,24 @@ function vImages(){const s=P.script;if(!s)return panel("<h2>Кадры</h2><p cl
   <div class="row"><button onclick="act('images')" ${miss?"":"disabled"}>${P.images.length?`Догенерировать (${miss})`:"Сгенерировать все кадры"}</button>
    ${P.images.length?`<button class="ghost" onclick="if(confirm('Перерисовать ВСЕ кадры заново?'))act('images?force=true')">Перерисовать все</button>`:""}
    <span class="sub">Готово ${plan.filter(h=>fileOf(P.images,h.key)).length} из ${plan.length}${st.length?`, устарело ${st.length}`:""}</span></div>
+  ${frameBox()}
   <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px;margin-top:16px">
   ${s.scenes.map(c=>shotsOf(c).map((h,i)=>{const f=fileOf(P.images,h.key),u=f?`/files/${P.id}/images/${f}?t=${P.updated}`:"",lab=i?`${c.n}.${i+1}`:c.n;return`<div style="background:#0f0d0a;border-radius:8px;padding:8px${i?"":";border-top:2px solid var(--gold)"}">
    <div class="row" style="justify-content:space-between"><b style="color:var(--gold)">${lab}${st.includes(h.key)?' <span class="badge r">устарел</span>':""}</b>
    <span>${f?`<a href="${u}" download="${fileName(h.key)}.png" class="sub">скачать</a> · `:""}<a href="#" class="sub" onclick="event.preventDefault();act('shots/${h.key}/image')">${f?"перерисовать":"нарисовать"}</a></span></div>
    ${f?`<a href="${u}" target="_blank"><img src="${u}" alt="Кадр ${lab}" loading="lazy" style="width:100%;border-radius:6px;margin-top:6px"></a>`:`<div class="drop" style="margin-top:6px;aspect-ratio:16/9;display:flex;align-items:center;justify-content:center">нет кадра</div>`}
-   <div class="sub" style="font-size:12px;margin-top:4px">${esc(i?h.beat:c.narration.slice(0,140))}</div></div>`}).join("")).join("")}</div>${mapsBox()}`)}
+   <div class="sub" style="font-size:12px;margin-top:4px">${esc(i?h.beat:c.narration.slice(0,140))}</div>${frameNote(h.key)}</div>`}).join("")).join("")}</div>${mapsBox()}`)}
 
 const PLN={feint:"ложное отступление",encircle:"окружение",charge:"лобовой удар"};
+const badFrames=()=>Object.entries(P.frames||{}).filter(([,r])=>r.bad&&!r.accepted).map(([k])=>k);
+function frameBox(){if(!P.frame_check||!P.images.length)return"";const F=P.frames||{},n=Object.keys(F).length,bad=badFrames(),all=allShots().filter(h=>fileOf(P.images,h.key)).length;
+  return`<div class="row" style="margin-top:12px"><button onclick="act('frames/check')" ${n<all?"":"disabled"}>${n?`Проверить новые кадры`:"Проверить кадры"}</button>
+   ${bad.length?`<button onclick="fixFrames(${bad.length})">Перерисовать с ошибками (${bad.length})</button>`:""}
+   ${n?`<button class="ghost" onclick="act('frames/check?force=true')">Проверить все заново</button>`:""}
+   <span class="sub">Контролёр ищет вещи не той эпохи, лишние руки и ноги, буквы в кадре и несовпадение с текстом. ${n?`Проверено ${n}, с ошибками ${bad.length}.`:"Ещё не проверялись."}</span></div>`}
+function fixFrames(n){const usd=CFG.image_usd*n;if(confirm(`Перерисовать кадры с ошибками: ${n}?${usd?` ≈ $${usd.toFixed(2)}.`:""} Прежние останутся в архиве.`))act("frames/fix")}
+function frameNote(k){const r=(P.frames||{})[k];if(!r)return"";if(!r.problems.length)return`<div class="sub" style="font-size:12px;margin-top:4px">Проверен, ошибок нет</div>`;
+  const need=r.bad&&!r.accepted;return`<div style="font-size:12px;margin-top:6px">${need?'<span class="badge r">ошибка</span> ':r.accepted?'<span class="sub">Принят вами.</span> ':'<span class="sub">Мелочи:</span> '}${r.problems.filter(q=>!need||q.severe).map(q=>esc(q.what)).join("; ")}${need?` <a href="#" class="sub" onclick="event.preventDefault();act('frames/${k}/accept')">всё верно, принять</a>`:""}</div>`}
 function mapsBox(){const s=P.script,A=P.maps||{},E=P.map_errors||{};
   const say=m=>m.kind=="quote"?`цитата: ${m.author}`:m.kind=="scroll"?`свиток: ${m.title||m.lines[0]}`:m.kind=="battle"?`схема боя: ${PLN[m.plan]}, ${m.winner} — ${m.loser}`:`карта: ${[...m.realms,...m.cities,...m.route.filter(x=>typeof x=="string")].join(", ")}`;
   return`<h2 style="margin-top:28px">Карты, схемы боя, свитки и цитаты</h2><p class="sub">Рисует сам сервер, бесплатно. Вставка идёт в начале или в конце сцены (at: start / end) либо занимает её целиком. Границы степных держав приблизительные, об этом написано на карте.</p>
