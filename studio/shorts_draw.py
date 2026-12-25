@@ -178,16 +178,33 @@ def layout(words: list[str], big: list[int], theme: str) -> tuple[list, int]:
 
 class Clip:
     """Кадры карточки: из клипа по времени или один неподвижный."""
-    def __init__(self, media: str, size: tuple):
-        self.size, self.cap, self.last, self.n = size, None, None, -1
+    def __init__(self, media: str, size: tuple, close: bool = False):
+        self.size, self.cap, self.last, self.n, self.skip = size, None, None, -1, 0.
+        self.close, self.spot = close, None                          # close — тот же кадр второй раз: крупная деталь
         if Path(media).suffix.lower() in (".png", ".jpg", ".jpeg", ".webp"):
             self.last = self.fit(read(media))
         else:
             self.cap = cv2.VideoCapture(media)
             self.fps = self.cap.get(cv2.CAP_PROP_FPS) or 24
+            if close:                                                # и другой момент клипа
+                self.skip = self.cap.get(cv2.CAP_PROP_FRAME_COUNT) / self.fps * .45
+
+    def detail(self, im):
+        """Самая подробная часть кадра, 55% по каждой стороне. Место выбираем один раз, чтобы план не прыгал."""
+        h, w = im.shape[:2]
+        ch, cw = round(h * .55), round(w * .55)
+        if self.spot is None:
+            g = cv2.resize(cv2.cvtColor(im, cv2.COLOR_BGR2GRAY), (160, 90), interpolation=cv2.INTER_AREA).astype(np.float32)
+            e = np.abs(cv2.Sobel(g, cv2.CV_32F, 1, 0)) + np.abs(cv2.Sobel(g, cv2.CV_32F, 0, 1))
+            self.spot = max(((x, y) for x in (0, .5, 1) for y in (0, .5)),
+                            key=lambda p: e[int(p[1] * 40):int(p[1] * 40) + 50, int(p[0] * 72):int(p[0] * 72) + 88].mean())
+        x, y = round(self.spot[0] * (w - cw)), round(self.spot[1] * (h - ch))
+        return im[y:y + ch, x:x + cw]
 
     def fit(self, im):
         w, h = self.size
+        if self.close:
+            im = self.detail(im)
         k = max(w / im.shape[1], h / im.shape[0])
         im = cv2.resize(im, (max(w, round(im.shape[1] * k)), max(h, round(im.shape[0] * k))), interpolation=cv2.INTER_AREA if k < 1 else cv2.INTER_CUBIC)
         x, y = (im.shape[1] - w) // 2, (im.shape[0] - h) // 2
@@ -195,6 +212,7 @@ class Clip:
 
     def at(self, t: float) -> np.ndarray:
         if self.cap:
+            t += self.skip
             while self.n < int(t * self.fps):
                 ok, im = self.cap.read()
                 if not ok:
@@ -237,7 +255,8 @@ class Beat:
             d.text((82, 46), full, font=f, fill=(*INK, 255), anchor="lm")
             self.pill, self.pill_y = np.asarray(im, np.float32), end + 24
             end += 120
-        cut = good(mask) if mask is not None else None
+        again = b.get("again", 0)
+        cut = good(mask) if mask is not None and not again else None
         self.hero = self.card = None
         if cut is not None:
             self.hero, side = hero(b["image"], cut, self.theme != "paper")
@@ -252,7 +271,7 @@ class Beat:
         else:
             h = min(860, H - 240 - max(end + 60, 880))
             self.size = (936, max(560, h))
-            self.card, self.cy0 = Clip(b["media"], self.size), max(end + 70, 890)
+            self.card, self.cy0 = Clip(b["media"], self.size, close=bool(again)), max(end + 70, 890)
             w, h = self.size
             im = Image.new("RGBA", (w, h))
             ImageDraw.Draw(im).rectangle((0, 0, w, h), fill=(*(ring if self.theme != "night" else RED), 255))

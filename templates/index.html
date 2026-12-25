@@ -19,6 +19,7 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(-
 .reel .ph{position:relative;aspect-ratio:16/9;background:#0f0d0a}.reel img{width:100%;height:100%;object-fit:cover;display:block}
 .reel .len{color:#fff;position:absolute;right:8px;bottom:8px;background:#000c;padding:1px 6px;border-radius:4px;font-size:12px}
 .reel .tx{padding:12px;display:flex;flex-direction:column;gap:6px;flex:1}.reel .tx button{margin-top:auto}
+.reel .hit{position:absolute;left:8px;top:8px;background:var(--gold);color:#17130c;font-weight:700;padding:3px 9px;border-radius:4px;font-size:13px}
 .reel ul{font-size:13px;margin:0 0 6px 16px}
 .team{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin:14px 0 18px}
 .ag{text-align:left;background:var(--panel);border:1px solid var(--line);color:var(--text);border-radius:10px;padding:10px 12px;font-weight:400;min-height:84px}
@@ -108,13 +109,13 @@ async function mine(){const l=await api("/api/projects"),hs=((await helpAsks())|
    return`<button class="ag ${run?"run":n==7?"done":""}" onclick="openP('${p.id}')"><b>${esc(p.name)}</b><span>${run?"Команда работает: "+esc(p.autopilot.msg):`Готово ${n} из 7 этапов`}${p.spent_usd?` · $${p.spent_usd}`:""}</span></button>`}).join("")}</div>`:`<p class="sub">Роликов пока нет. Выберите образец в ленте.</p>`}
   <h3>Начать со своей темы</h3><div class="row"><input id="npName" placeholder="Название, например «Битва на Калке»" style="flex:1;min-width:200px"><input id="npQuery" placeholder="Что искать на YouTube (по-английски)" style="flex:1;min-width:200px"><button onclick="createProject()">Создать</button></div>${hs.length?`<h3>Помощники</h3>${hs.map(h=>`<div class="row"><span>${esc(h.name)}</span><span class="sub">сам добавляет клипы</span><button class="ghost" onclick="helpDrop('${esc(h.id)}')">Отключить</button></div>`).join("")}`:""}`}
 async function feed(force){page="feed";const g=genre;
-  $("#main").innerHTML=`<h2>Что сейчас залетает</h2><p class="sub">Выберите ролик: команда разберёт его, напишет свой сценарий и соберёт новое видео. Чужие кадры и текст не копируются.</p>
+  $("#main").innerHTML=`<h2>Что сейчас залетает</h2><p class="sub">Выберите ролик: команда разберёт его, напишет свой сценарий и соберёт новое видео. Чужие кадры и текст не копируются. Отметка «Выстрелил»: ролик набрал в несколько раз больше, чем обычно набирает его канал, значит, удачная сама тема.</p>
    <div class="row"><input id="own" placeholder="Или вставьте свою ссылку на YouTube" style="flex:1;min-width:220px"><button class="ghost" onclick="takeOwn()">Взять по ссылке</button></div>
    <div class="row" style="margin:14px 0">${Object.entries(CFG.genres).map(([k,t])=>`<button class="${k==g?"":"ghost"}" onclick="genre=localStorage.genre='${k}';feed()">${esc(t)}</button>`).join("")}<button class="ghost" style="margin-left:auto" onclick="feed(true)">Обновить</button></div>
    <div id="reels" class="sub">Ищу популярные ролики…</div>`;
   let f;try{f=await api(`/api/feed?genre=${g}${force?"&force=true":""}`)}catch(e){const r=$("#reels");if(r)r.innerHTML=`<div class="warn">${esc(e.message)}</div>`;return}
   if(page!="feed"||genre!=g)return;FEED=f.items;const box=$("#reels");box.className=FEED.length?"grid":"sub";
-  box.innerHTML=(f.warning?`<div class="warn" style="grid-column:1/-1">${esc(f.warning)}</div>`:"")+(FEED.map((v,i)=>`<article class="reel"><a class="ph" href="${esc(v.url)}" target="_blank" rel="noopener"><img src="${esc(v.thumb)}" alt="" loading="lazy"><span class="len">${dur(v.duration)}</span></a>
+  box.innerHTML=(f.warning?`<div class="warn" style="grid-column:1/-1">${esc(f.warning)}</div>`:"")+(FEED.map((v,i)=>`<article class="reel"><a class="ph" href="${esc(v.url)}" target="_blank" rel="noopener"><img src="${esc(v.thumb)}" alt="" loading="lazy"><span class="len">${dur(v.duration)}</span>${v.hit?`<span class="hit">Выстрелил ×${v.boost}</span>`:""}</a>
    <div class="tx"><b>${esc(v.title)}</b><span class="sub">${esc(v.channel)} · ${fmt(v.views)} просм. · ${fmt(v.views_per_day)} в день</span>${v.hooks.length?`<ul class="sub">${v.hooks.map(h=>`<li>${esc(h)}</li>`).join("")}</ul>`:""}
    <button onclick="take(${i},this)">Сделать свой ролик</button></div></article>`).join("")||"Ничего не нашлось.")}
 async function take(i,b){const v=FEED[i];b.disabled=true;await takeUrl(v.url,v.title,b)}
@@ -382,7 +383,8 @@ function vMontage(){const m=P.music,seo=P.seo||{},lk=P.look;panel(`<h2>Монт�
   <div class="row">${P.has_thumb?langs().map(l=>`<button onclick="act('covers/${l}')">${(P.covers||{})[l]?"Придумать другие надписи":"Сделать обложку"} (${l})</button>`).join(""):""}
    <button class="${P.has_thumb?"ghost":""}" onclick="act('thumbnail')" ${P.script?"":"disabled"}>${P.has_thumb?"Перерисовать фон":"Нарисовать фон"}</button>
    ${P.has_thumb?`<a href="/files/${P.id}/output/thumbnail.png" download="thumbnail.png"><button class="ghost">Скачать фон</button></a>`:""}</div>
-  ${langs().filter(l=>(P.covers||{})[l]).map(l=>coverGrid(l,P.covers[l])).join("")||(P.has_thumb?`<img src="/files/${P.id}/output/thumbnail.png?t=${P.updated}" alt="Фон обложки" style="width:100%;max-width:520px;border-radius:8px;margin-top:10px">`:"")}`);}
+  ${langs().filter(l=>(P.covers||{})[l]).map(l=>coverGrid(l,P.covers[l])).join("")||(P.has_thumb?`<img src="/files/${P.id}/output/thumbnail.png?t=${P.updated}" alt="Фон обложки" style="width:100%;max-width:520px;border-radius:8px;margin-top:10px">`:"")}
+  ${Object.entries(P.pack||{}).map(([l,k])=>titleCard(l,k)).join("")}`);}
 const langs=()=>P.audio_langs.length?P.audio_langs:["en"];
 function vShorts(){const l=P.shorts||[],can=P.script&&!busy();
   panel(`<h2>Shorts: приманка для полного фильма</h2><p class="sub">Studio берёт из фильма одну историю, пишет 20–40 секунд, сверяет каждую фразу со сценами и собирает вертикальный ролик: вырезанные герои, крупные слова под голос, музыка. Каждое нажатие даёт новую историю. Бесплатно, рисуется несколько минут.</p>
@@ -396,6 +398,13 @@ function coverGrid(l,c){return`<div style="display:grid;grid-template-columns:re
   return`<div style="background:#0f0d0a;border-radius:8px;padding:8px;border:2px solid ${on?"var(--gold)":"transparent"}"><a href="${u}" target="_blank"><img src="${u}" alt="${esc(h.text)}" style="width:100%;border-radius:6px"></a>
    <div class="sub" style="font-size:12px;margin:6px 0">${esc(h.why)}${h.scene?` · сцена ${h.scene}`:""}</div>
    <div class="row">${on?'<b style="color:var(--gold)">Выбрана</b>':`<button onclick="coverSet('${l}',${i})">Выбрать</button>`}<button class="ghost" onclick="coverText('${l}',${i})">Свой текст</button><select aria-label="Стиль обложки" onchange="coverSet('${l}',${i},{style:this.value})">${Object.entries(CFG.cover_styles).map(([k,n])=>`<option value="${k}" ${k==h.style?"selected":""}>${esc(n)}</option>`).join("")}</select><a href="${u}" download="${P.id}-${h.file}"><button class="ghost">Скачать</button></a></div></div>`}).join("")}</div>`}
+function titleCard(l,k){return`<h3 style="margin-top:20px">Название рядом с обложкой (${l})</h3>
+  <p class="sub">Зритель видит их вместе. Studio проверяет, поместится ли название и не повторяет ли его надпись${k.cover?` «${esc(k.cover)}»`:""}. Это подсказки, а не обещание просмотров.</p>
+  ${k.titles.map((t,i)=>`<div style="padding:10px 0;border-top:1px solid var(--line)"><div class="row"><b style="flex:1;min-width:220px">${esc(t.title)}</b>${i?`<button class="ghost" onclick="titleSet('${l}',${i})">Выбрать</button>`:'<b style="color:var(--gold)">Выбрано</b>'}</div>
+   ${t.notes.length?`<ul class="sub" style="margin:4px 0 0 18px">${t.notes.map(n=>`<li>${esc(n)}</li>`).join("")}</ul>`:'<span class="sub">Замечаний нет</span>'}</div>`).join("")}
+  <div class="row" style="margin-top:8px"><button class="ghost" onclick="titleSet('${l}',-1)">Своё название</button></div>`}
+async function titleSet(l,i){const ts=P.pack[l].titles,title=i<0?prompt("Название ролика, до 60 знаков:",ts[0].title):ts[i].title;if(!title)return;
+  try{await api(`/api/projects/${P.id}/title/${l}`,{method:"PUT",body:JSON.stringify({title})})}catch(e){alert(e.message)}await refresh()}
 async function coverSet(l,i,body){try{await api(`/api/projects/${P.id}/covers/${l}/${i}`,{method:"PUT",body:JSON.stringify(body||{})})}catch(e){alert(e.message)}await refresh()}
 async function coverText(l,i){const h=P.covers[l].items[i],text=prompt("Надпись на обложке, 2–4 слова:",h.text);if(!text)return;const accent=prompt("Какое слово выделить жёлтым?",text.trim().split(/\s+/).pop());if(accent!==null)await coverSet(l,i,{text,accent})}
 async function musicUp(file){if(!file)return;const fd=new FormData();fd.append("file",file);try{await api(`/api/projects/${P.id}/music`,{method:"POST",body:fd})}catch(e){alert(e.message)}await refresh()}
@@ -429,7 +438,7 @@ async function pubForget(){if(!confirm("Забыть загрузку? Роли�
 function vPublish(){const y=P.youtube||{},ls=P.outputs.map(o=>o.replace(/^video_|\.mp4$/g,"")),lang=y.lang||(ls.includes("en")?"en":ls[0]),pv=y.preview||{},ck=(ok,t)=>`<li>${ok?"✅":"▫️"} ${t}</li>`,seo=(P.seo||{})[lang];
   panel(`<h2>Публикация на YouTube</h2>${tubeCard()}</div>
   <div class="card"><h2>Готовность</h2><ul style="list-style:none;padding:0;margin:0">
-   ${ck(ls.length,"видео собрано")}${ck(((P.cues||{})[lang]),"время реплик записано, субтитры совпадут")}${ck(!(P.fact_problems||[]).length&&P.script,"факты сверены с источниками")}${ck((P.covers||{})[lang],"обложка с надписью выбрана")}${ck(seo,"название, описание и теги")}${ck(P.look.cta,"кнопка подписки, колокольчик и вопрос в ролике")}</ul></div>
+   ${ck(ls.length,"видео собрано")}${ck(((P.cues||{})[lang]),"время реплик записано, субтитры совпадут")}${ck(!(P.fact_problems||[]).length&&P.script,"факты сверены с источниками")}${ck((P.covers||{})[lang],"обложка с надписью выбрана")}${ck(seo,"название, описание и теги")}${ck(((P.pack||{})[lang]||{titles:[]}).titles.length&&P.pack[lang].cover&&!P.pack[lang].titles[0].notes.length,"название и обложка проверены вместе, замечаний нет")}${ck(P.look.cta,"кнопка подписки, колокольчик и вопрос в ролике")}</ul></div>
   <div class="card"><h2>Кому и на каких языках</h2>
   <p class="sub">Ролик один, а название, описание и субтитры YouTube покажет каждому зрителю на его языке. Просмотры, часы и подписчики при этом копятся на одном канале.</p>
   <div class="chips">${Object.entries(CFG.tube_langs).map(([k,n])=>`<label><input type="checkbox" ${k==lang||!PUB.off.includes(k)?"checked":""} ${k==lang?"disabled":""} onchange="PUB.off=PUB.off.filter(x=>x!='${k}').concat(this.checked?[]:['${k}']);pubSave()"> ${n}</label>`).join("")}</div>

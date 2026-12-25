@@ -12,7 +12,7 @@ from studio import llm, shorts, shorts_draw
 from tests.test_studio_v4 import fake_ask, studio  # noqa: F401
 
 SAY = ["One crime brought down an empire.", "A Mongol caravan stops at Otrar.", "The governor seizes it.", "Its merchants are killed.",
-       "The war with Khwarazm has begun at last.", "The Shah lost his empire.", "Who was to blame?"]
+       "The war with Khwarazm has begun at last.", "The Shah lost his empire.", "It took the riders only three years.", "Great walled cities did not save him from them.", "Who was to blame?"]
 
 
 def plan(**kw):
@@ -171,3 +171,28 @@ def test_lost_connection_is_retried(monkeypatch):
     with pytest.raises(llm.LLMError, match="нет связи"):
         asyncio.run(llm.post_retry("u", {}, 5))
     assert len(calls) == 5
+
+
+def test_frames_do_not_repeat():
+    have = {f"{n:03d}{x}" for n in range(1, 13) for x in ("", "_2", "_3")}
+    want = [("006", "006_2"), ("006_2", "006_3"), ("006_3", ""), ("006_2", "007"), ("006_3", "006"), ("006_2", ""), ("006_3", "006_2"), ("", "x")]
+    got = shorts.frames(want, have)
+    keys = [k for k, _ in got]
+    assert keys[:4] == ["006", "006_2", "006_3", "007"] and got[4] == ("006", 1) or got[4] == ("006_3", 1)
+    assert max(keys.count(k) for k in keys) <= 2 and len(set(keys)) >= 6                      # раньше тут было три кадра на весь ролик
+    assert all(a != b for a, b in zip(keys, keys[1:])) and all(n == keys[:i].count(k) for i, (k, n) in enumerate(got))
+    assert {k[:3] for k in keys} == {"006", "007"}                                            # чужие сцены в историю не попадают
+    few = shorts.frames([("001", "002"), ("001", "003")] * 5, {"001", "002", "003", "009"})[:9]
+    assert "009" not in dict(few) and len(few) == 9 and all(a[0] != b[0] for a, b in zip(few, few[1:]))
+    assert shorts.frames([("001", "")] * 2, {"001"}) == [("001", 0), ("001", 1)]
+    with pytest.raises(ValueError):
+        shorts.clean(plan(beats=plan()["beats"][:7]), {"001", "002", "003", "004", "005", "006"}, strict=True)          # семь экранов — просим полнее
+
+
+def test_second_look_is_another_view(tmp_path):
+    a = np.full((360, 640, 3), 90, np.uint8)
+    a[200:, 420:] = np.random.default_rng(1).integers(0, 255, (160, 220, 3), np.uint8)
+    f = tmp_path / "a.png"
+    Image.fromarray(a).save(f)
+    one, two = (shorts_draw.Clip(str(f), (936, 700), close=c).at(0) for c in (False, True))
+    assert one.shape == two.shape == (700, 936, 3) and np.abs(one - two).mean() > 10 and two.std() > one.std()   # крупно и там, где детали

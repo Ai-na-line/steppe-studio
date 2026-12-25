@@ -26,10 +26,10 @@ from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from studio import cover, cut, facts, feed, helpers, llm, maps, motion, publish, quality, shorts, shots, smart, score
+from studio import cover, cut, facts, feed, helpers, llm, maps, motion, pack, publish, quality, shorts, shots, smart, score
 from studio.llm import GEMINI_KEY, post_retry
 
-VERSION = "5.10.2"
+VERSION = "5.11"
 BASE = Path(__file__).parent
 ROOT_DATA = Path(os.getenv("DATA_DIR", BASE / "data"))
 DATA = ROOT_DATA / "projects"
@@ -476,6 +476,32 @@ async def yt_search(query: str, n: int = 25, days: int = 0) -> list:
             "thumb": it["snippet"]["thumbnails"].get("medium", {}).get("url", ""),
         })
     return smart.score_videos(out, subs)
+
+
+async def yt_usual(channels: list[str]) -> dict:
+    """Последние ролики каналов: список загрузок и цифры, 2 единицы квоты на канал (поиск стоит 100).
+    Канал не ответил — его просто не с чем сравнивать, лента от этого не ломается."""
+    api, gate, out = "https://www.googleapis.com/youtube/v3/", asyncio.Semaphore(5), {}
+
+    async def one(c, ch):
+        async with gate:
+            try:
+                r = await c.get(api + "playlistItems", params=dict(part="contentDetails", playlistId="UU" + ch[2:], maxResults=50, key=YT_KEY))
+                yt_ok(r)
+                ids = [i["contentDetails"]["videoId"] for i in r.json().get("items", [])]
+                if not ids:
+                    return
+                r = await c.get(api + "videos", params=dict(part="snippet,statistics,contentDetails", id=",".join(ids), key=YT_KEY))
+                yt_ok(r)
+                out[ch] = [{"id": v["id"], "views": int(v.get("statistics", {}).get("viewCount", 0)),
+                            "seconds": smart._iso_dur(v["contentDetails"].get("duration", "")),
+                            "days": (time.time() - calendar.timegm(time.strptime(v["snippet"]["publishedAt"][:19], "%Y-%m-%dT%H:%M:%S"))) / 86400}
+                           for v in r.json().get("items", [])]
+            except (httpx.HTTPError, RuntimeError, KeyError, ValueError):
+                return
+    async with httpx.AsyncClient(timeout=30) as c:
+        await asyncio.gather(*(one(c, ch) for ch in channels if ch.startswith("UC")))
+    return out
 
 
 # ---------- этапы ----------
@@ -1070,14 +1096,15 @@ async def run_shorts(pid: str, lang: str):
         used = ("Эти истории уже взяты, выбери другую: " + "; ".join(old) + "\n") if old else ""
         ask = shorts.PROMPT.format(angle=angle_of(p), film=s.get("title", ""), lang=VOICES[lang][0], used=used, scenes="\n".join(menu))
         film, plan, extra = "\n".join(sc["narration"] for sc in scenes), None, ""
-        for go in range(3):
+        for go in range(5):
             set_status(pid, "montage", "running", "Shorts: придумываю историю" if not go else "Shorts: исправляю текст")
             data, meta = await llm.ask_json("script", ask + extra, shorts.SCHEMA, on_switch=note)
             track(pid, "текст Shorts", meta)
             try:
-                got = shorts.clean(data, set(have))
+                got = shorts.clean(data, set(have), strict=go < 3)
             except ValueError as e:
                 extra = f"\n\nПрошлый вариант не подошёл: {e}. Сделай заново."
+                log(pid, f"Shorts, прошу другой вариант: {e}")
                 continue
             set_status(pid, "montage", "running", "Shorts: сверяю каждую фразу с фильмом")
             lines = [got["title"], *(b["say"] for b in got["beats"])]
@@ -1092,7 +1119,7 @@ async def run_shorts(pid: str, lang: str):
             log(pid, "Shorts, правлю неточности: " + "; ".join(wrong)[:400])
             extra = "\n\nПрошлый вариант: " + " / ".join(lines) + "\nИсправь неточности и верни весь ролик заново: " + "; ".join(wrong)
         if not plan:
-            raise RuntimeError("не получился точный текст за три попытки, нажмите ещё раз")
+            raise RuntimeError("не получился точный текст за пять попыток, нажмите ещё раз")
         sid = uuid.uuid4().hex[:6]
         work, out = d / "work" / f"short_{sid}", d / "output"
         shutil.rmtree(work, ignore_errors=True)
@@ -1129,7 +1156,7 @@ async def run_shorts(pid: str, lang: str):
                 "text": shorts.describe(plan), "lines": [b["say"] for b in plan["beats"]]}
         mutate(pid, lambda p: p.setdefault("shorts", []).insert(0, item))
         set_status(pid, "montage", "done", f"Shorts готов: {plan['title']}")
-        log(pid, f"Shorts {lang} готов, {total:.0f} сек: {plan['title']}")
+        log(pid, f"Shorts {lang} готов, {total:.0f} сек, разных кадров {len({b['shot'] for b in beats})} на {len(beats)} экранов: {plan['title']}")
     except Exception as e:
         set_status(pid, "montage", "error", f"Shorts: {e or type(e).__name__}")
         log(pid, f"Ошибка Shorts: {e or type(e).__name__}")
@@ -1809,7 +1836,7 @@ async def get_feed(genre: str = "history", force: bool = False):
     if genre not in feed.GENRES:
         raise HTTPException(404, "Нет такого жанра")
     try:
-        return await feed.get(ROOT_DATA, genre, lambda q, days: yt_search(q, days=days), force)
+        return await feed.get(ROOT_DATA, genre, lambda q, days: yt_search(q, days=days), force, yt_usual)
     except httpx.HTTPStatusError as e:         # в тексте этой ошибки есть адрес с ключом — наружу только код
         raise HTTPException(502, f"YouTube не отдал список (код {e.response.status_code}). Попробуйте позже.")
     except (httpx.HTTPError, RuntimeError) as e:
@@ -1854,6 +1881,7 @@ def get_project(pid: str):
     p["look"] = LookReq(**(p.get("look") or {})).model_dump()
     p["fact_problems"] = facts.problems(p.get("script"), p.get("facts"))
     p["fact_gate"] = FACT_GATE
+    p["pack"] = {x: pack.pairs(s, (p.get("covers") or {}).get(x)) for x, s in (p.get("seo") or {}).items()}
     p["frames"] = frames_state(p) if p.get("script") else {}
     p["frame_check"] = bool(llm.providers_for("frames"))
     p["maps"] = {}
@@ -2393,6 +2421,29 @@ def edit_cover(pid: str, lang: str, i: int, req: CoverEdit):
         c["pick"] = i
         c["items"][i] = h
     mutate(pid, f)
+    return {"ok": True}
+
+
+class TitleEdit(BaseModel):
+    title: str = Field(min_length=3, max_length=pack.HARD)
+
+
+@app.put("/api/projects/{pid}/title/{lang}")
+def edit_title(pid: str, lang: str, req: TitleEdit):
+    """Выбрать или вписать название ролика: публикация берёт первое."""
+    check_langs([lang])
+    title = " ".join(req.title.split())
+    if len(title) < 3 or re.search(r"[<>]", title):
+        raise HTTPException(400, "Название пустое или со знаками < >: YouTube такое не примет")
+
+    def f(p):
+        s = (p.get("seo") or {}).get(lang)
+        if not s:
+            raise HTTPException(400, "Сначала сделайте SEO-пакет: в нём варианты названия")
+        s["titles"] = pack.first(s["titles"], title)
+    mutate(pid, f)
+    s = load(pid)["seo"][lang]
+    (pdir(pid) / "output" / f"seo_{lang}.txt").write_text(smart.seo_text(s, s.get("chapter_times") or []), "utf-8")
     return {"ok": True}
 
 

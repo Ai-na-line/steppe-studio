@@ -17,30 +17,34 @@ RATE = os.getenv("SHORTS_RATE", "+8%")
 GAP, HOLD = .1, 1.7                 # пауза между репликами и сколько держим последний экран
 BOOL = {"type": "boolean"}
 SCHEMA = _obj({"title": S, "why": S, "question": S, "hashtags": {"type": "array", "items": S},
-               "beats": {"type": "array", "items": _obj({"say": S, "big": S, "shot": S})}})
+               "beats": {"type": "array", "items": _obj({"say": S, "big": S, "shot": S, "alt": S})}})
 PROMPT = """Ты делаешь YouTube Shorts для канала: {angle}
 Short приводит зрителя на полный фильм «{film}». Язык текста: {lang}.
 
 Возьми ОДНУ историю из сцен ниже: ту, где есть столкновение, ошибка или поворот. Не пересказывай весь фильм.
+История может идти через 2-3 соседние сцены: так в ней хватит и событий, и разных кадров.
 {used}
 Short — это 8-11 экранов по 1-3 секунды, всего 45-75 слов. Диктор читает экран, слова появляются вместе с голосом.
 - Экран 1: крючок до 8 слов, странный или страшный факт. Без «знаете ли вы», без приветствий.
 - Дальше каждый экран — одна короткая фраза, 3-9 слов, которая тянет к следующей. Простые слова, живая речь, действительный залог.
 - Середина: поворот. Предпоследний экран: чем кончилось или что поставлено на кон.
 - Последний экран: вопрос зрителю, на который отвечают одним-двумя словами или именем. Он же в question.
+  Ответ не должен звучать в самом ролике: спрашивай мнение («Who was to blame?») или то, что раскроет только фильм.
 - ТОЛЬКО факты из сцен: ни новых чисел, дат, имён, мотивов, ни преувеличений. Где в сцене «говорят» или «считается», оставь оговорку.
 big — самое сильное слово или два подряд из say, буква в букву. У каждого экрана.
-shot — ключ кадра из списка, который показывает именно это. Соседние экраны — разные кадры, один кадр не чаще двух раз.
+shot — ключ кадра из списка, который показывает именно это. На каждом экране НОВЫЙ кадр, повторять нельзя:
+  зритель сразу замечает одну и ту же картинку. alt — второй подходящий кадр, другой, на случай повтора.
 Первому экрану — кадр с одним крупным героем.
 title — до 60 знаков, честный, с интригой. hashtags — 3 штуки, без решётки. why — по-русски, до 15 слов: чем цепляет.
 
 Сцены и их кадры:
 {scenes}
-Верни JSON: {{"title": "...", "why": "...", "question": "...", "hashtags": ["..."], "beats": [{{"say": "...", "big": "...", "shot": "006_2"}}]}}"""
+Верни JSON: {{"title": "...", "why": "...", "question": "...", "hashtags": ["..."], "beats": [{{"say": "...", "big": "...", "shot": "006_2", "alt": "007"}}]}}"""
 CHECK_SCHEMA = _obj({"lines": {"type": "array", "items": _obj({"n": {"type": "integer"}, "ok": BOOL, "why": S})}})
 CHECK_PROMPT = """Ты придирчивый историк. Ниже проверенный текст фильма и фразы короткого ролика по нему.
 Для каждой фразы реши: всё ли в ней прямо следует из текста фильма? ok=false, если появилось новое число, имя, причина, оценка
-или исчезла важная оговорка («говорят», «возможно»). Вопрос зрителю — ok, если в нём нет ложного утверждения.
+или исчезла важная оговорка («говорят», «возможно»). Вопрос зрителю — ok, если в нём нет ложного утверждения
+и ответ на него ещё не прозвучал в предыдущих фразах.
 why — по-русски, коротко, только для ok=false; иначе пустая строка.
 
 Текст фильма:
@@ -57,9 +61,32 @@ def norm(w: str) -> str:
     return re.sub(r"[^\w]", "", w).casefold()
 
 
-def clean(data: dict, have: set) -> dict:
-    """Приводит ответ модели к виду, который можно рисовать. Бросает ValueError, если ролик не получится."""
-    beats, last = [], ""
+def frames(want: list[tuple], have: set) -> list[tuple]:
+    """Раздаёт экранам кадры без повторов: [(основной, запасной)] → [(кадр, какой раз он в ролике)].
+
+    Занятый кадр меняем на запасной, потом на свободный из той же сцены. Если их нет, один раз показываем
+    прежний кадр другим планом, а дальше берём свободный из сцен этой же истории. Чужие сцены не трогаем: там могут быть
+    другой народ и другой год."""
+    named = {k[:3] for pair in want for k in pair if k in have}
+    order, out, used = sorted(k for k in have if not named or k[:3] in named), [], {}
+    for shot, alt in want:
+        near = shot if shot in have else alt if alt in have else shot[:3] if shot[:3] in have else out[-1][0] if out else order[0]
+        n, prev = int(near[:3]), out[-1][0] if out else ""
+        free = [k for k in order if k not in used]
+        pick = next((k for k in (shot, alt) if k in free), None) or next((k for k in free if k[:3] == near[:3]), None)
+        if not pick and used.get(near) == 1 and near != prev:
+            pick = near
+        if not pick:
+            pick = min(free, key=lambda k: (abs(int(k[:3]) - n), k), default=None) or min((k for k in order if k != prev), key=lambda k: used[k], default=near)
+        out.append((pick, used.get(pick, 0)))
+        used[pick] = used.get(pick, 0) + 1
+    return out
+
+
+def clean(data: dict, have: set, strict: bool = False) -> dict:
+    """Приводит ответ модели к виду, который можно рисовать. Бросает ValueError, если ролик не получится.
+    strict — первые попытки: просим полную историю, а не семь коротких экранов."""
+    beats, want = [], []
     for b in data["beats"]:
         say = re.sub(r"\s+", " ", b["say"]).strip()
         words = say.split()
@@ -72,15 +99,16 @@ def clean(data: dict, have: set) -> dict:
         at = next((i for i in range(len(ws)) if big and ws[i:i + len(big)] == big), None)
         if at is None:                                             # не нашли — выделяем самое длинное слово
             at, big = max(range(len(ws)), key=lambda i: len(ws[i])), [0]
-        shot = b["shot"].strip().replace("-", "_")
-        if shot not in have:
-            shot = f"{shot[:3]}" if shot[:3] in have else ""
-        shot = shot if shot and shot != last else next((k for k in sorted(have) if k[:3] == (shot or last or "001")[:3] and k != last), shot or sorted(have)[0])
-        last = shot
-        beats.append({"say": say, "big": [at, at + len(big)], "shot": shot})
+        want.append(tuple(str(b.get(k) or "").strip().replace("-", "_") for k in ("shot", "alt")))
+        beats.append({"say": say, "big": [at, at + len(big)]})
+    got = frames(want, have)
+    if strict and len({k for k, _ in got}) < min(len(beats), len(have)) - 2:
+        raise ValueError("мало разных кадров: возьми историю через 2-3 соседние сцены и дай каждому экрану свой кадр")
+    for b, (shot, again) in zip(beats, got):
+        b.update(shot=shot, again=again)
     n = sum(len(b["say"].split()) for b in beats)
-    if not 6 <= len(beats) <= 13 or not 30 <= n <= 95:
-        raise ValueError(f"не тот размер: экранов {len(beats)}, слов {n}")
+    if not (8 if strict else 6) <= len(beats) <= 13 or not (42 if strict else 30) <= n <= 95:
+        raise ValueError(f"не тот размер: экранов {len(beats)}, слов {n}, а нужно 8-11 экранов и 45-75 слов")
     tags = [re.sub(r"[^\w]", "", t) for t in data["hashtags"]]
     return {"title": data["title"].strip()[:95], "why": data["why"].strip(), "question": data["question"].strip(),
             "hashtags": [t for t in tags if t][:4], "beats": beats}
