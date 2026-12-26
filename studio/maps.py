@@ -69,9 +69,11 @@ def normalize(raw) -> dict:
     kind = raw.get("kind")
     if kind not in KINDS:
         raise ValueError(f"kind должен быть одним из: {', '.join(KINDS)}")
-    out = {"kind": kind, "title": s("title", 40), "share": min(1.0, max(0.4, float(raw.get("share") or 1)))}
+    out = {"kind": kind, "title": s("title", 40), "share": min(1.0, max(0.2 if raw.get("at") == "middle" else 0.4, float(raw.get("share") or 1)))}
     if raw.get("at") == "end":
         out["at"] = "end"
+    elif raw.get("at") == "middle":        # start — доля реплики до вставки, before — сколько планов её показывают
+        out.update(at="middle", start=min(.8, max(.1, float(raw.get("start") or .35))), before=min(3, max(1, int(raw.get("before") or 1))))
     if kind in ("quote", "scroll"):
         if isinstance(raw.get("image"), str) and KEY.fullmatch(raw["image"]):
             out["image"] = raw["image"]
@@ -131,11 +133,18 @@ def split(text: str, dur: float, share: float, count: int) -> tuple[float, str]:
 
 
 def layout(text: str, dur: float, spec: dict, count: int, low: float | None = None) -> tuple[list, int]:
-    """Длины планов сцены и место вставки среди них (0 — первая, -1 — последняя)."""
+    """Длины планов сцены и номер вставки среди них. Вставка бывает в начале, в середине и в конце."""
+    if spec.get("at") == "middle" and spec["share"] < .99 and count:
+        t, rest = split(text, dur, spec["start"], count)
+        if rest and dur - t >= 3:
+            head = cuts(text[:max(1, len(text) - len(rest))], t, min(count, spec["before"]), low)
+            tail, at = layout(rest, dur - t, {"share": min(1.0, spec["share"] / (1 - spec["start"]))}, count - len(head), low)
+            return head + tail, len(head) + at
     if spec.get("at") == "end" and spec["share"] < .99 and count and dur * (1 - spec["share"]) >= 2.6:
         t, rest = split(text, dur, 1 - spec["share"], count)
         if rest:
-            return cuts(text[:max(1, len(text) - len(rest))], t, count, low) + [dur - t], -1
+            head = cuts(text[:max(1, len(text) - len(rest))], t, count, low)
+            return head + [dur - t], len(head)
     t, rest = split(text, dur, spec["share"], count)
     return [t] + (cuts(rest, dur - t, count, low) if rest else []), 0
 

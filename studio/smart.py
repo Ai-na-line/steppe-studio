@@ -183,6 +183,10 @@ def normalize_script(s: dict) -> dict:
                 sc["min_shot"] = min(MIN_SLOT, max(FAST, float(sc["min_shot"])))
             except (ValueError, TypeError):
                 sc.pop("min_shot")
+        from .shots import PAUSE, number
+        for k, hi in (("pause", PAUSE), ("vol", 4)):
+            if k in sc and (v := number(sc.pop(k), 0, hi)) is not None:
+                sc[k] = v
         if sc.get("map"):
             from .maps import normalize
             try:

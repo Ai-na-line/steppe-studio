@@ -63,7 +63,7 @@ def test_scroll_quote_and_place():
             maps.normalize(bad)
     text = "First phrase of the scene here. The second phrase is a little longer than that."
     slots, at = maps.layout(text, 12, maps.normalize(q), 1)
-    assert at == -1 and len(slots) == 2 and abs(sum(slots) - 12) < .01
+    assert at == len(slots) - 1 and len(slots) == 2 and abs(sum(slots) - 12) < .01
     slots, at = maps.layout(text, 12, maps.normalize({**q, "at": "start"}), 1)
     assert at == 0 and len(slots) == 2 and abs(sum(slots) - 12) < .01
     assert maps.layout(text, 12, maps.normalize({**q, "share": 1}), 2) == ([12], 0)

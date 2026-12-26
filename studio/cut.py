@@ -1,6 +1,7 @@
 """Сборка одной сцены: несколько планов → наплывы → цвет → титры, под голосом звук самих клипов.
 Только составляет команды FFmpeg, запускает их app.run_ff."""
 import json
+import re
 import subprocess
 from pathlib import Path
 
@@ -10,6 +11,8 @@ FPS = 30
 IMG = (".png", ".jpg", ".jpeg", ".webp")
 ENC = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", "-r", str(FPS),
        "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2"]
+LEVEL = -22.0       # к этой средней громкости (дБ) приводим звук клипов, потом умножаем на ambience
+OPEN = 2.5          # во сколько раз звуки места громче, когда диктор молчит
 LOOK = "eq=contrast=1.04:saturation=1.06,vignette=PI/6,noise=alls=4:allf=t"
 
 
@@ -32,14 +35,35 @@ def fit(w: int, h: int) -> str:
     return "scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2"
 
 
+def loud(path: Path) -> float | None:
+    """Средняя громкость звука файла в дБ. Тишина и отсутствие звука — None."""
+    r = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", str(path), "-vn", "-af", "volumedetect", "-f", "null", "-"],
+                       capture_output=True, text=True, encoding="utf-8", errors="replace")
+    m = re.search(r"mean_volume: (-?[\d.]+) dB", r.stderr)
+    return float(m[1]) if m and float(m[1]) > -70 else None
+
+
+def ambience_chain(idx: int, start: float, end: float, total: float, vol: float, quiet: float | None, out: str) -> str:
+    """Звук одного плана на его месте. quiet — с какой секунды сцены диктор молчит: там звуки места громче."""
+    n = end - start
+    chain = (f"[{idx}:a]aresample=48000,aformat=channel_layouts=stereo,atrim=duration={n:.3f},asetpts=PTS-STARTPTS,"
+             f"afade=t=in:d=0.15,afade=t=out:st={max(n - 0.4, 0):.3f}:d=0.4,"
+             + (f"adelay={round(start * 1000)}:all=1," if start else ""))
+    if quiet is not None and end > quiet:
+        vol = f"'{vol:.4f}*(1+{OPEN - 1:.2f}*clip((t-{quiet:.3f})/0.5,0,1))':eval=frame"
+    else:
+        vol = f"{vol:.4f}"
+    return f"{chain}volume={vol},apad=whole_dur={total:.3f}[{out}]"
+
+
 def scene_cmd(medias: list, slots: list, voice: Path, out: Path, *, zoom, first_no: int = 1, ass: str = "",
               look: bool = True, ambience: float = 0.2, fade_in: bool = False, fade_out: bool = False,
-              insert: int | None = None) -> tuple[list, float]:
+              insert: int | None = None, vols: list | None = None, quiet: float | None = None) -> tuple[list, float]:
     """zoom(i, frames) → фильтр движения камеры для неподвижного кадра (или None, если выключен).
-    insert — место карты, свитка или цитаты: под голосом звучат их звуки, с того момента, когда они появились."""
+    insert — место карты, свитка или цитаты. Звук каждого клипа и вставки идёт со своего плана до следующего плана со звуком.
+    vols — громкость планов (1 — обычная, 0 — без звука), quiet — секунда, после которой диктор молчит."""
     dur = sum(slots)
-    late = 0.0
-    ins, fc, idx, amb = [], [], 0, None
+    ins, fc, idx, amb = [], [], 0, []
     for j, (m, slot) in enumerate(zip(medias, slots)):
         length = slot + (XFADE if j < len(medias) - 1 else 0)
         frames = max(2, round(length * FPS) + (2 if j == len(medias) - 1 else 0))
@@ -53,8 +77,8 @@ def scene_cmd(medias: list, slots: list, voice: Path, out: Path, *, zoom, first_
             slow = min(max(length / info["dur"], 1.0), 1.5) if info["dur"] else 1.0
             ins += ["-stream_loop", "-1", "-i", str(m)]
             chain = f"setpts={slow:.4f}*(PTS-STARTPTS),{fit(info['w'], info['h'])},fps={FPS}"
-            if info["audio"] and (amb is None if insert is None else j == insert % len(medias)):
-                amb, late = m, sum(slots[:j]) if insert is not None else 0.0
+            if info["audio"]:
+                amb.append((j, m))
         fc.append(f"[{idx}:v]{chain},trim=end_frame={frames},setpts=PTS-STARTPTS,setsar=1,"
                   f"format=yuv420p,fps={FPS}[p{j}]")  # fps последним: setpts в FFmpeg 7 сбрасывает частоту, xfade падает
         idx += 1
@@ -73,12 +97,21 @@ def scene_cmd(medias: list, slots: list, voice: Path, out: Path, *, zoom, first_
     fc.append(f"[{cur}]{','.join(tail + ['format=yuv420p'])}[v]")
     ins += ["-i", str(voice)]
     fc.append(f"[{idx}:a]aresample=48000,aformat=channel_layouts=stereo,apad[vo]")
-    if amb and ambience > 0:
-        ins += ["-stream_loop", "-1", "-i", str(amb)]
-        fc.append(f"[{idx + 1}:a]aresample=48000,aformat=channel_layouts=stereo,volume={ambience:.2f},"
-                  + (f"adelay={int(late * 1000)}:all=1," if late else "") +
-                  f"afade=t=in:st={late:.3f}:d=0.4,afade=t=out:st={max(dur - 0.4, 0):.3f}:d=0.4[am]")
-        fc.append("[vo][am]amix=inputs=2:duration=first:normalize=0[a]")
+    names = []
+    for k, (j, m) in enumerate(amb if ambience > 0 else []):
+        # первый звук слышен с начала сцены только у первого плана: до вставки в конце сцены тишина
+        start, end = sum(slots[:j]), sum(slots[:amb[k + 1][0]]) if k + 1 < len(amb) else dur
+        vol = ambience * (vols[j] if vols else 1.0)
+        if j != insert:         # клипы записаны с разной громкостью: приводим к одной, тихий шум сильно не поднимаем
+            db = loud(m)
+            vol *= 0 if db is None else 10 ** (min(LEVEL - db, 12) / 20)
+        if vol <= 0:
+            continue
+        ins += ["-stream_loop", "-1", "-i", str(m)]
+        names.append(f"[am{j}]")
+        fc.append(ambience_chain(idx + len(names), start, end, dur, vol, quiet, f"am{j}"))
+    if names:
+        fc.append(f"[vo]{''.join(names)}amix=inputs={len(names) + 1}:duration=first:normalize=0[a]")
     else:
         fc.append("[vo]anull[a]")
     return (["ffmpeg", "-y", "-v", "error", *ins, "-filter_complex", ";".join(fc), "-map", "[v]", "-map", "[a]",

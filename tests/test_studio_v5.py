@@ -36,6 +36,54 @@ def test_fast_scene_keeps_all_shots():
     assert [sc.get("min_shot") for sc in smart.normalize_script(s)["scenes"]] == [shots.FAST, shots.MIN_SLOT, None]
 
 
+def test_pause_shows_spare_shot():
+    assert shots.hold([3, 3], 0, True) == [3, 3]
+    assert shots.hold([3, 3], 2.4, True) == [3, 3, 2.4] and shots.hold([3, 3], 2.4, False) == [3, 5.4]
+    assert shots.hold([3, 3], 1.0, True) == [3, 4.0]
+    s = {"scenes": [{"narration": "one two three four five six", "pause": p, "vol": v, "shots": [{"image_prompt": "x", "vol": v}]}
+                    for p, v in ((2, .5), (99, 99), ("x", "nan"))]}
+    got = smart.normalize_script(s)["scenes"]
+    assert [sc.get("pause") for sc in got] == [2, shots.PAUSE, None] and [sc.get("vol") for sc in got] == [.5, 4, None]
+    assert [sc["shots"][0].get("vol") for sc in got] == [.5, 4, None] and shots.of_scene(got[0])[0]["vol"] == .5
+
+
+def test_insert_in_the_middle():
+    from studio import maps
+    text = "In 1218, a governor seized a caravan, and its merchants were killed. This time, walls did not stop them. Bukhara fell. Samarkand fell. By 1221, the empire had fallen."
+    spec = maps.normalize({"kind": "map", "cities": ["bukhara"], "share": .4, "at": "middle", "start": .4, "before": 1})
+    slots, at = maps.layout(text, 14, spec, 3)
+    assert at == 1 and len(slots) == 3 and abs(sum(slots) - 14) < 1e-6 and 4.5 < slots[1] < 7
+    assert maps.layout(text, 14, spec, 0) == ([14], 0)
+    short = maps.normalize({**spec, "share": .25})
+    assert short["share"] == .25 and maps.normalize({**spec, "share": .25, "at": "start"})["share"] == .4
+    assert 3 <= maps.layout(text, 14, short, 3)[0][1] < 5
+
+
+def test_every_clip_sounds_in_its_place(tmp_path):
+    """Тихий клип с 0 по 2 с, громкий с 2 по 4, потом тишина диктора: звук слышен там, где его план."""
+    import subprocess
+    from studio import cut
+    def clip(name, hz, vol):
+        f = tmp_path / name
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "color=s=320x180:r=30:d=3", "-f", "lavfi", "-i",
+                        f"sine={hz}:d=3,volume={vol}", "-shortest", str(f)], check=True)
+        return f
+    a, b, voice, out = clip("a.mp4", 300, .1), clip("b.mp4", 3000, 1), tmp_path / "v.wav", tmp_path / "o.mp4"
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "anullsrc=d=1", str(voice)], check=True)
+    def level(t0, hz):
+        r = subprocess.run(["ffmpeg", "-hide_banner", "-ss", str(t0), "-t", "0.8", "-i", str(out), "-af",
+                            f"bandpass=f={hz}:w=100,bandpass=f={hz}:w=100,volumedetect", "-f", "null", "-"], capture_output=True, text=True).stderr
+        return float(r.split("mean_volume: ")[1].split()[0])
+    for vols, insert in ((None, None), (None, 0), ([1, 0], None)):
+        cmd, dur = cut.scene_cmd([a, b], [2.0, 4.0], voice, out, zoom=lambda i, n: None, vols=vols, insert=insert, quiet=4.0)
+        subprocess.run(cmd, check=True)
+        assert abs(cut.probe(out)["dur"] - 6) < .1 and level(.6, 300) > level(2.8, 300) + 20
+        if vols:
+            assert level(2.8, 3000) < -60
+        else:
+            assert level(2.8, 3000) > level(.6, 3000) + 20 and level(4.9, 3000) > level(2.8, 3000) + 5
+
+
 def test_review_drops_old_shots():
     s = {"scenes": [{"n": 1, "narration": "a", "shots": [{"image_prompt": "x"}]}], "hook": ""}
     s, _ = smart.apply_review(s, {"revised_scenes": [{"n": 1, "narration": "b"}]})

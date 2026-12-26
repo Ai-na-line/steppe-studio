@@ -11,6 +11,7 @@ MAX_SHOTS = 5
 MIN_SLOT = 2.2      # план короче этого глаз не успевает прочитать
 FAST = 1.6          # быстрый монтаж: sc["min_shot"] разрешает сцене планы короче обычных, но не короче этого
 XFADE = 0.4         # наплыв между планами внутри сцены
+PAUSE = 4.0         # самая длинная тишина после реплики: sc["pause"]
 KEY_RE = re.compile(r"\d{3}(_[2-9])?")
 
 SHOT = _obj({"beat": S, "image_prompt": S, "motion_prompt": S, "sound": S})
@@ -51,19 +52,30 @@ def asset_key(k: str) -> str:
     return k if "_" in k else str(int(k))
 
 
+def number(v, lo: float, hi: float) -> float | None:
+    """Число в границах или None, если это не число."""
+    try:
+        v = float(v)
+    except (ValueError, TypeError):
+        return None
+    return min(hi, max(lo, v)) if v == v else None
+
+
 def clean(raw) -> list:
     out = []
     for sh in raw if isinstance(raw, list) else []:
         if not isinstance(sh, dict) or not str(sh.get("image_prompt") or "").strip():
             continue
         out.append({f: str(sh.get(f) or "").strip() for f in ("beat", "image_prompt", "motion_prompt", "sound")})
+        if (v := number(sh.get("vol"), 0, 4)) is not None:
+            out[-1]["vol"] = v
     return out[:MAX_SHOTS - 1]
 
 
 def of_scene(sc: dict) -> list:
     """Все планы сцены по порядку, начиная с главного."""
     first = {"beat": "", "image_prompt": sc.get("image_prompt", ""), "motion_prompt": sc.get("motion_prompt", ""),
-             "sound": sc.get("sound", "")}
+             "sound": sc.get("sound", ""), **({"vol": sc["vol"]} if "vol" in sc else {})}
     return [{**sh, "n": sc["n"], "s": s, "key": key(sc["n"], s)}
             for s, sh in enumerate([first] + (sc.get("shots") or []), 1)]
 
@@ -113,6 +125,13 @@ def cuts(text: str, dur: float, count: int, low: float | None = None) -> list:
         marks.append(min(max(t, marks[-1] + low), left))
     marks.append(dur)
     return [b - a for a, b in zip(marks, marks[1:])]
+
+
+def hold(slots: list, pause: float, spare: bool, low: float | None = None) -> list:
+    """Тишина после реплики: показываем план, которому не хватило места, а если такого нет — держим последний."""
+    if pause <= 0:
+        return slots
+    return slots + [pause] if spare and pause >= (low or MIN_SLOT) else slots[:-1] + [slots[-1] + pause]
 
 
 # ---------- титры (ASS: рисует libass внутри FFmpeg) ----------
