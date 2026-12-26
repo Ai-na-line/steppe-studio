@@ -29,7 +29,7 @@ from pydantic import BaseModel, Field
 from studio import cite, cover, cut, facts, feed, helpers, llm, maps, motion, pack, publish, quality, shorts, shots, smart, score
 from studio.llm import GEMINI_KEY, post_retry
 
-VERSION = "5.12.1"
+VERSION = "5.12.2"
 BASE = Path(__file__).parent
 ROOT_DATA = Path(os.getenv("DATA_DIR", BASE / "data"))
 DATA = ROOT_DATA / "projects"
@@ -703,7 +703,7 @@ def flow_plan(p: dict) -> list[dict]:
         audio = d / "audio" / "en" / f"{sc['n']:03d}.mp3"
         dur = (ffprobe_dur(audio) if audio.exists() else smart.words(sc["narration"]) / 2.5) + .35
         got = [sh for sh in shots.of_scene(sc) if (d / "images" / f"{sh['key']}.png").exists() or list((d / "clips").glob(f"{sh['key']}.*"))]
-        count = len(maps.layout(sc["narration"], dur, sc["map"], len(got))[0]) - 1 if sc.get("map") else len(shots.cuts(sc["narration"], dur, len(got)))
+        count = len(maps.layout(sc["narration"], dur, sc["map"], len(got), sc.get("min_shot"))[0]) - 1 if sc.get("map") else len(shots.cuts(sc["narration"], dur, len(got), sc.get("min_shot")))
         for sh in got[:count]:
             if (d / "images" / f"{sh['key']}.png").exists() and not list((d / "clips").glob(f"{sh['key']}.*")):
                 score_, why = motion.flow_score(sh, sc["n"] == 1 and sh["s"] == 1, new and sh["s"] == 1)
@@ -1354,14 +1354,14 @@ def run_montage(pid: str, langs: list):
                     raise RuntimeError(f"нет озвучки {lang} для сцены {i}")
                 whole = ffprobe_dur(audio) + 0.35
                 if sc.get("map"):
-                    slots, at = maps.layout(lines[i - 1], whole, sc["map"], len(media[i - 1]))
+                    slots, at = maps.layout(lines[i - 1], whole, sc["map"], len(media[i - 1]), sc.get("min_shot"))
                     set_status(pid, "montage", "running", f"Монтаж {lang}: рисую вставку сцены {i}/{n} ({maps.KINDS[sc['map']['kind']]})")
                     clip = map_clip(pid, sc, slots[at] + (shots.XFADE if len(slots) > 1 and at == 0 else 0.1), lang)
                     used = media[i - 1][:len(slots) - 1]
                     used = [clip] + used if at == 0 else used + [clip]
                 else:
                     at = None
-                    slots = shots.cuts(lines[i - 1], whole, len(media[i - 1]))
+                    slots = shots.cuts(lines[i - 1], whole, len(media[i - 1]), sc.get("min_shot"))
                     used = media[i - 1][:len(slots)]
                 if lk.motion and motion.ready():
                     live = [j for j, m in enumerate(used) if m.parent.name == "images"]
@@ -1373,6 +1373,8 @@ def run_montage(pid: str, langs: list):
                                                motion.MOVES[(shot_no + j) % len(motion.MOVES)]) for j in live}
                     used = [jobs[j].result() if j in jobs else m for j, m in enumerate(used)]
                 planned += len(used)
+                if (lost := len(media[i - 1]) + (at is not None) - len(used)) > 0 and not (sc.get("map") and whole_map(sc)):
+                    log(pid, f"Сцена {i}: не поместилось планов с конца: {lost}. Сделайте реплику длиннее, вставку короче или планы быстрее (min_shot)")
                 set_status(pid, "montage", "running", f"Монтаж {lang}: сцена {i}/{n}, планов {len(used)}")
                 dur = sum(slots)
                 new = i == 1 or sc.get("chapter") != scenes[i - 2].get("chapter")

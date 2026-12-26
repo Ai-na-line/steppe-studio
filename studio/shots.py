@@ -9,6 +9,7 @@ from .smart import S, INT, _obj, words
 
 MAX_SHOTS = 5
 MIN_SLOT = 2.2      # план короче этого глаз не успевает прочитать
+FAST = 1.6          # быстрый монтаж: sc["min_shot"] разрешает сцене планы короче обычных, но не короче этого
 XFADE = 0.4         # наплыв между планами внутри сцены
 KEY_RE = re.compile(r"\d{3}(_[2-9])?")
 
@@ -97,9 +98,10 @@ def file_key(name: str) -> str | None:
     return key(int(m[1]), int(m[2] or 1)) if m and int(m[1]) else None
 
 
-def cuts(text: str, dur: float, count: int) -> list:
-    """Длины планов. Склейки притягиваются к концу фразы диктора, если он рядом."""
-    count = max(1, min(count, int(dur / MIN_SLOT)))
+def cuts(text: str, dur: float, count: int, low: float | None = None) -> list:
+    """Длины планов. Склейки притягиваются к концу фразы диктора, если он рядом. low — самый короткий план сцены."""
+    low = low or MIN_SLOT
+    count = max(1, min(count, int(dur / low)))
     total = len(text) or 1
     ends = [m.end() / total * dur for m in re.finditer(r"[.!?;:,—](?=\s)", text)]
     marks = [0.0]
@@ -107,8 +109,8 @@ def cuts(text: str, dur: float, count: int) -> list:
         want = dur * i / count
         near = min(ends, key=lambda e: abs(e - want), default=want)
         t = near if abs(near - want) <= 0.9 else want
-        left = dur - (count - i) * MIN_SLOT
-        marks.append(min(max(t, marks[-1] + MIN_SLOT), left))
+        left = dur - (count - i) * low
+        marks.append(min(max(t, marks[-1] + low), left))
     marks.append(dur)
     return [b - a for a, b in zip(marks, marks[1:])]
 

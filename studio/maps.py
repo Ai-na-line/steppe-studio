@@ -130,14 +130,14 @@ def split(text: str, dur: float, share: float, count: int) -> tuple[float, str]:
     return t, text[pos:].strip() or text
 
 
-def layout(text: str, dur: float, spec: dict, count: int) -> tuple[list, int]:
+def layout(text: str, dur: float, spec: dict, count: int, low: float | None = None) -> tuple[list, int]:
     """Длины планов сцены и место вставки среди них (0 — первая, -1 — последняя)."""
     if spec.get("at") == "end" and spec["share"] < .99 and count and dur * (1 - spec["share"]) >= 2.6:
         t, rest = split(text, dur, 1 - spec["share"], count)
         if rest:
-            return cuts(text[:max(1, len(text) - len(rest))], t, count) + [dur - t], -1
+            return cuts(text[:max(1, len(text) - len(rest))], t, count, low) + [dur - t], -1
     t, rest = split(text, dur, spec["share"], count)
-    return [t] + (cuts(rest, dur - t, count) if rest else []), 0
+    return [t] + (cuts(rest, dur - t, count, low) if rest else []), 0
 
 
 def images_of(spec: dict) -> list:

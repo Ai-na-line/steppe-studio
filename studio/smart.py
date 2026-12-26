@@ -177,6 +177,12 @@ def normalize_script(s: dict) -> dict:
         if "shots" in sc:
             from .shots import clean
             sc["shots"] = clean(sc["shots"])
+        if "min_shot" in sc:
+            from .shots import FAST, MIN_SLOT
+            try:
+                sc["min_shot"] = min(MIN_SLOT, max(FAST, float(sc["min_shot"])))
+            except (ValueError, TypeError):
+                sc.pop("min_shot")
         if sc.get("map"):
             from .maps import normalize
             try:

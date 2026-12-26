@@ -26,6 +26,16 @@ def test_shot_helpers():
     assert ev and ev[0][2] == "Sub"
 
 
+def test_fast_scene_keeps_all_shots():
+    from studio import maps
+    text = "At first, walls defeated them. Besieging the Tangut capital in 1209, they flooded their own camp. But they learned, and with Chinese engineers they took Zhongdu, today's Beijing, in 1215."
+    spec = maps.normalize({"kind": "scroll", "title": "T", "lines": ["1209 | a", "1215 | b"], "share": .42})
+    usual, fast = maps.layout(text, 15.28, spec, 5)[0], maps.layout(text, 15.28, spec, 5, 1.9)[0]
+    assert len(usual) < 6 and len(fast) == 6 and abs(sum(fast) - 15.28) < 1e-6 and min(fast) >= 1.9 - 1e-6
+    s = {"scenes": [{"narration": "one two three four five six", "min_shot": v} for v in (.2, 9, "x")]}
+    assert [sc.get("min_shot") for sc in smart.normalize_script(s)["scenes"]] == [shots.FAST, shots.MIN_SLOT, None]
+
+
 def test_review_drops_old_shots():
     s = {"scenes": [{"n": 1, "narration": "a", "shots": [{"image_prompt": "x"}]}], "hook": ""}
     s, _ = smart.apply_review(s, {"revised_scenes": [{"n": 1, "narration": "b"}]})
