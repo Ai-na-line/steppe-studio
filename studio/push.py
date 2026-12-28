@@ -145,5 +145,6 @@ def stage_note(p: dict, stage: str) -> tuple[str, str, str] | None:
         return None
     name, tab = STAGE[stage]
     bad = s["state"] == "error"
-    text = f"{name}: {'ошибка. ' if bad else ''}{s.get('msg') or 'готово'}"
+    msg = s.get("msg") or "готово"
+    text = "Ролик на YouTube" + msg.removeprefix("ролик на YouTube") if msg.startswith("ролик на YouTube") else f"{name}: {'ошибка. ' if bad else ''}{msg}"
     return p["name"], text, f"/m/#{p['id']}/{'now' if bad else tab}"

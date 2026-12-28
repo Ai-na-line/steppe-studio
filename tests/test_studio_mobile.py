@@ -90,6 +90,49 @@ def test_autopilot_waits_for_approval(studio):
     app.ACTIVE.clear()
 
 
+def test_stop(studio, monkeypatch):
+    app, c, tmp = studio
+    pid = c.post("/api/projects", json={"name": "Калка", "query": "Kalka"}).json()["id"]
+    get = lambda: c.get(f"/api/projects/{pid}").json()  # noqa: E731
+    body = {"minutes": 2, "langs": ["en"], "paid": True, "max_usd": 50, "maps": False}
+    assert c.post(f"/api/projects/{pid}/autopilot/stop").status_code == 409
+    draw, n = app.make_image, [0]
+
+    async def slow(prompt, ref=None):
+        n[0] += 1
+        if n[0] == 2:       # человек нажал «Остановить», пока рисуется второй кадр
+            assert app.stop_autopilot(pid) == {"ok": True}
+            assert app.get_project(pid)["stopping"]
+        return await draw(prompt, ref)
+    monkeypatch.setattr(app, "make_image", slow)
+    c.post(f"/api/projects/{pid}/autopilot", json=body)
+    p = get()
+    assert p["autopilot"]["state"] == "stopped" and len(p["images"]) == n[0] == 2     # начатый кадр сохранён, новых нет
+    assert not p["audio_langs"] and not p["stopping"] and not p["running"] and not app.STOP
+    assert app.push.autopilot_note(p) is None
+    monkeypatch.setattr(app, "run_voice", lambda *a: (_ for _ in ()).throw(RuntimeError("дальше не нужно")))
+    c.post(f"/api/projects/{pid}/autopilot", json=body)     # продолжает с того же места
+    p = get()
+    assert len(p["images"]) == len(p["script"]["scenes"]) == n[0] and "дальше не нужно" in p["autopilot"]["msg"]
+
+
+def test_own_clip_from_phone(studio, tmp_path):
+    import subprocess
+    app, c, tmp = studio
+    pid = c.post("/api/projects", json={"name": "Калка", "query": "Kalka"}).json()["id"]
+    c.post(f"/api/projects/{pid}/pick", json={"url": "https://youtu.be/abc", "title": "x"})
+    c.post(f"/api/projects/{pid}/summary")
+    c.post(f"/api/projects/{pid}/script", json={"minutes": 2, "review": False})
+    assert "Single continuous shot" in c.get(f"/api/projects/{pid}/shots/001/prompt").json()["prompt"]
+    assert c.get(f"/api/projects/{pid}/shots/999/prompt").status_code == 404
+    clip = tmp_path / "a.mov"
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "color=red:s=320x180:d=1", str(clip)], check=True)
+    r = c.post(f"/api/projects/{pid}/media", files={"files": ("scene-001.mov", clip.read_bytes(), "video/quicktime")})
+    assert r.json() == {"placed": [{"file": "scene-001.mov", "key": "001"}], "skipped": []}
+    p = c.get(f"/api/projects/{pid}").json()
+    assert p["clips"] == ["001.mov"] and p["file_v"]["clips/001.mov"] > 0
+
+
 def test_manifest():
     from pathlib import Path
     d = Path(__file__).parent.parent / "mobile"

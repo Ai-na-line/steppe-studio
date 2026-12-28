@@ -9,7 +9,7 @@ const usd = n => "$" + Number(n || 0).toFixed(2);
 const pad = n => String(n).padStart(3, "0");
 const plural = (n, a, b, c) => n + " " + (n % 10 == 1 && n % 100 != 11 ? a : n % 10 > 1 && n % 10 < 5 && (n % 100 < 10 || n % 100 > 20) ? b : c);
 
-let CFG = null, P = null, LIST = null, tab = "now", onlyBad = false, logOpen = false, timer = 0, seq = 0, drawn = "";
+let CFG = null, P = null, LIST = null, tab = "now", onlyBad = false, logOpen = false, timer = 0, seq = 0, drawn = "", TUBE = null, pubLang = "", parts = {};
 
 class Offline extends Error {}
 class Locked extends Error {}
@@ -37,6 +37,8 @@ const shotsOf = c => [{beat: ""}, ...(c.shots || [])].map((h, i) => ({beat: h.be
 const allShots = () => P.script ? P.script.scenes.flatMap(shotsOf) : [];
 const busy = () => (P.running || []).length > 0 || (P.autopilot || {}).state == "running";
 const badFrames = () => Object.entries(P.frames || {}).filter(([, r]) => r.bad && !r.accepted).map(([k]) => k);
+const clipOf = k => P.clips.find(f => f.startsWith(k + "."));
+const ver = path => `?t=${(P.file_v || {})[path] || 0}`;
 const hasImage = k => P.images.includes(k + ".png");
 const file = (dir, name) => `/files/${P.id}/${dir}/${encodeURIComponent(name)}`;
 
@@ -61,6 +63,8 @@ async function load(mine = seq) {
     const data = await api(r.id ? "projects/" + r.id : "projects");
     if (mine != seq) return;
     if (r.id) P = data; else LIST = data;
+    if (r.id && tab == "video" && !(TUBE && TUBE.channel)) TUBE = await api("youtube");
+    if (mine != seq) return;
     draw();
   } catch (e) {
     if (mine != seq) return;
@@ -69,17 +73,27 @@ async function load(mine = seq) {
   }
   if (mine == seq && !document.hidden) timer = setTimeout(load, r.id && P && busy() ? 4000 : 12000);
 }
+function part(sel, html) {      // обновить только изменившуюся часть: видео не прерывается, пока грузится публикация
+  if (parts[sel] == html) return;
+  const box = $(sel);
+  if ([...box.querySelectorAll("video")].some(v => !v.paused)) return;
+  const x = (box.querySelector(".covers") || {}).scrollLeft;
+  parts[sel] = html; box.innerHTML = html;
+  if (x) box.querySelector(".covers")?.scrollTo(x, 0);
+}
 function draw() {
-  const video = [...document.querySelectorAll("main video")].some(v => !v.paused || v.currentTime > 0);
-  const state = JSON.stringify([tab, onlyBad, P || LIST]);
-  if (state == drawn || (drawn && video && P && tab == "video")) return;   // не прерывать просмотр
+  const state = JSON.stringify([tab, onlyBad, P || LIST, TUBE, pubLang, pushOn]);
+  if (state == drawn) return;
+  const same = drawn && P && tab == "video" && $("#films");
   drawn = state;
   if (!P) return drawList();
   $("#head").innerHTML = `<button class="icon" data-do="home" aria-label="К списку роликов">${svg("M15 5l-7 7 7 7")}</button><h1>${esc(P.name)}</h1>`;
   $("#tabs").hidden = false;
   const mark = {script: (P.fact_problems || []).length && P.script && P.fact_gate, frames: badFrames().length};
   $("#tabs").innerHTML = TABS.map(([k, t, d]) => `<button data-do="tab" data-v="${k}" class="${mark[k] ? "dot" : ""}" ${k == tab ? 'aria-current="page"' : ""}>${svg(d)}${t}</button>`).join("");
-  $("#main").innerHTML = {now: vNow, script: vScript, frames: vFrames, video: vVideo}[tab]();
+  if (tab != "video") { $("#main").innerHTML = {now: vNow, script: vScript, frames: vFrames}[tab](); return; }
+  if (!same) { parts = {}; $("#main").innerHTML = `<div id="films"></div><div id="pub"></div>`; }
+  part("#films", vVideo()); part("#pub", vPub());
 }
 
 /* ---------- список ---------- */
@@ -90,7 +104,7 @@ function drawList() {
   const rows = LIST.slice().sort((a, b) => rank(a) - rank(b)).map(p => {
     const st = STAGES.map(([k]) => ((p.status || {})[k] || {state: "todo"}).state), a = p.autopilot || {}, n = st.filter(s => s == "done").length;
     const run = STAGES.find((_, i) => st[i] == "running"), bad = STAGES.find((_, i) => st[i] == "error");
-    const [cls, txt] = a.state == "waiting" ? ["you", cap(a.msg)] : a.state == "running" ? ["run", cap(a.msg)] : run ? ["run", run[1] + ": идёт работа"] : a.state == "error" ? ["bad", cap(a.msg)] : bad ? ["bad", bad[1] + ": ошибка"] : ["", st[6] == "done" ? "Видео готово" : `Готово ${n} из 7 этапов`];
+    const [cls, txt] = a.state == "waiting" ? ["you", cap(a.msg)] : a.state == "running" ? ["run", cap(a.msg)] : run ? ["run", run[1] + ": идёт работа"] : a.state == "error" ? ["bad", cap(a.msg)] : a.state == "stopped" ? ["", "Остановлено вами"] : bad ? ["bad", bad[1] + ": ошибка"] : ["", st[6] == "done" ? "Видео готово" : `Готово ${n} из 7 этапов`];
     return `<button class="film" data-do="open" data-v="${p.id}"><b>${esc(p.name)}</b><span class="${cls}">${esc(txt)}${p.spent_usd ? ` · ${usd(p.spent_usd)}` : ""}</span><div class="bar" aria-hidden="true">${st.map(s => `<i class="${s}"></i>`).join("")}</div></button>`;
   }).join("");
   $("#main").innerHTML = `<button class="wide" data-do="new">Новый ролик</button>${rows || `<p class="mute">Роликов пока нет. Начните с темы или со ссылки на YouTube.</p>`}`;
@@ -103,9 +117,11 @@ function vNow() {
   let cls = "", title, note = "", buttons;
   const start = t => `<button data-do="launch">${t}</button>`;
   if (busy()) {
-    title = "Команда работает";
+    title = P.stopping ? "Останавливаю…" : "Команда работает";
     note = a.state == "running" ? cap(a.msg) : run ? `${run[1]}: ${S[run[0]].msg || "идёт работа"}` : "";
     buttons = pushOn || pushHint() ? "" : `<button class="quiet" data-do="pushOn">Сообщить, когда понадоблюсь</button>`;
+    if (P.stopping) note = "Дождусь конца текущего шага. Готовое сохранится.";
+    else if (a.state == "running") buttons += `<button class="quiet" data-do="stop">Остановить</button>`;
   } else if (a.state == "waiting") {
     cls = "you"; title = "Нужно ваше решение"; note = cap(a.msg.replace(/^ждёт вас: /, ""));
     const go = (t, s) => `<button data-do="tab" data-v="${t}">${s}</button>`;
@@ -114,7 +130,9 @@ function vNow() {
   } else if (a.state == "error" || STAGES.some(([k]) => S[k].state == "error")) {
     const bad = STAGES.find(([k]) => S[k].state == "error");
     cls = "bad"; title = "Работа остановилась"; note = bad ? `${bad[1]}: ${S[bad[0]].msg}` : cap(a.msg); buttons = start("Запустить снова");
-  } else if (P.outputs.length) { title = "Ролик готов"; buttons = `<button data-do="tab" data-v="video">Смотреть видео</button><button class="quiet" data-do="launch">Доделать недостающее</button>`; }
+  } else if (a.state == "stopped") {
+    title = "Остановлено вами"; note = "Всё готовое сохранилось. Команда продолжит с того же места."; buttons = start("Продолжить работу");
+  } else if (P.outputs.length) { title = P.youtube && P.youtube.id ? "Ролик на YouTube" : "Ролик готов"; buttons = `<button data-do="tab" data-v="video">Смотреть видео</button><button class="quiet" data-do="launch">Доделать недостающее</button>`; }
   else { title = "Команда готова начать"; note = P.video ? "Образец: " + (P.video.title || P.video.url) : "Образец команда найдёт на YouTube сама."; buttons = start("Запустить команду"); }
   return `<section class="now ${cls}"><strong>${title}</strong>${note ? `<p>${esc(note)}</p>` : ""}<div class="mute">Потрачено ${usd(P.spent_usd)}</div>${buttons ? `<div class="row">${buttons}</div>` : ""}</section>
   <h2>Этапы</h2><ul class="steps">${STAGES.map(([k, t]) => `<li class="${S[k].state}"><span>${t}</span><span class="mute">${esc(S[k].msg || ({todo: "ещё не начат", done: "готово", running: "идёт работа", error: "ошибка", waiting: "ждёт"})[S[k].state])}</span></li>`).join("")}</ul>
@@ -149,17 +167,18 @@ function vScript() {
 }
 
 /* ---------- кадры ---------- */
+const shotName = h => `Сцена ${h.n}${h.i ? `, план ${h.i + 1}` : ""}`;
 function vFrames() {
-  const all = allShots(), have = all.filter(h => hasImage(h.key)), bad = badFrames();
+  const all = allShots(), have = all.filter(h => hasImage(h.key) || clipOf(h.key)), bad = badFrames();
   if (!have.length) return `<h2>Кадров ещё нет</h2><p class="mute">Они появятся здесь по мере рисования.</p>`;
   const list = onlyBad && bad.length ? have.filter(h => bad.includes(h.key)) : have, stale = P.stale_shots || [], dis = busy() ? "disabled" : "";
-  return `<p class="mute">Нарисовано ${have.length} из ${all.length}</p>
+  return `<p class="mute">Готово ${have.length} из ${all.length}${P.clips.length ? `, клипов ${P.clips.length}` : ""}</p>
   ${bad.length ? `<div class="seg"><button data-do="filter" data-v="" aria-pressed="${!onlyBad}">Все</button><button data-do="filter" data-v="1" aria-pressed="${onlyBad}">С ошибками: ${bad.length}</button></div>` : ""}
-  ${list.map(h => { const f = (P.frames || {})[h.key], flaw = bad.includes(h.key), name = `Сцена ${h.n}${h.i ? `, план ${h.i + 1}` : ""}`;
-    return `<article class="shot ${flaw ? "flaw" : ""}"><button class="pic" data-do="view" data-v="${h.key}" aria-label="${name}: открыть кадр"><img loading="lazy" decoding="async" alt="" src="/api/projects/${P.id}/preview/${h.key}.png?v=${P.image_v[h.key + ".png"]}"></button>
-    <p><b>${name}</b>${stale.includes(h.key) ? ` <span class="err">устарел: текст сцены изменился</span>` : ""}</p><p class="mute">${esc(h.beat || h.text)}</p>
+  ${list.map(h => { const f = (P.frames || {})[h.key], flaw = bad.includes(h.key), name = shotName(h), clip = clipOf(h.key);
+    return `<article class="shot ${flaw ? "flaw" : ""}"><button class="pic" data-do="view" data-v="${h.key}" aria-label="${name}: открыть ${clip ? "клип" : "кадр"}">${hasImage(h.key) ? `<img loading="lazy" decoding="async" alt="" src="/api/projects/${P.id}/preview/${h.key}.png${ver(`images/${h.key}.png`)}">` : "Ваш клип"}</button>
+    <p><b>${name}</b>${clip ? ` <span class="ok">есть клип</span>` : ""}${stale.includes(h.key) ? ` <span class="err">устарел: текст сцены изменился</span>` : ""}</p><p class="mute">${esc(h.beat || h.text)}</p>
     ${flaw ? `<p class="err">${esc((f.problems || []).map(q => q.what).join("; ") || "Контролёр нашёл ошибку")}</p>` : ""}
-    <div class="row">${flaw ? `<button class="quiet" data-do="accept" data-v="${h.key}" ${dis}>Кадр годится</button>` : ""}<button class="quiet" data-do="redraw" data-v="${h.key}" ${dis}>Перерисовать</button></div></article>`; }).join("")}
+    <div class="row">${flaw ? `<button class="quiet" data-do="accept" data-v="${h.key}" ${dis}>Кадр годится</button>` : ""}<button class="quiet" data-do="redraw" data-v="${h.key}" ${dis}>Перерисовать</button><button class="quiet" data-do="more" data-v="${h.key}">Клип</button></div></article>`; }).join("")}
   ${bad.length ? `<p class="mute">Чтобы утвердить кадры, сначала примите или перерисуйте кадры с ошибками.</p>` : approveBox("images", "Утвердить кадры")}`;
 }
 
@@ -167,10 +186,112 @@ function vFrames() {
 function vVideo() {
   const lang = f => f.replace(/^video_|\.mp4$/g, ""), sh = P.shorts || [];
   if (!P.outputs.length && !sh.length) return `<h2>Видео ещё не собрано</h2><p class="mute">Готовый ролик появится здесь после монтажа.</p>`;
-  return P.outputs.map(o => { const l = lang(o), u = file("output", o) + "?t=" + Math.floor(P.updated);
+  return P.outputs.map(o => { const l = lang(o), u = file("output", o) + ver("output/" + o);
     return `<h2>${esc(CFG.voices[l] || l)}</h2><video controls playsinline preload="metadata" src="${u}"></video><div class="row"><a class="btn quiet" href="${u}" download="${esc(P.name)} ${esc(l)}.mp4">Скачать видео</a>${P.seo_files.includes(`seo_${l}.txt`) ? `<button class="quiet" data-do="seo" data-v="${esc(l)}">Название и описание</button>` : ""}</div>`; }).join("")
-  + (sh.length ? `<h2>Shorts</h2><div class="shorts">${sh.map(s => `<video controls playsinline preload="metadata" src="${file("output", s.file)}"></video>`).join("")}</div>` : "");
+  + (sh.length ? `<h2>Shorts</h2><div class="shorts">${sh.map(s => `<video controls playsinline preload="metadata" src="${file("output", s.file)}${ver("output/" + s.file)}"></video>`).join("")}</div>` : "");
 }
+
+/* ---------- публикация ---------- */
+const PRIVACY = {private: ["Только я", "Ролик увидите только вы. Открыть его всем можно потом в YouTube Studio."], unlisted: ["По ссылке", "Ролик увидят те, кому вы дадите ссылку."],
+  schedule: ["Все, в назначенное время", "До этого времени ролик видите только вы."], public: ["Все, сразу", "Ролик сразу увидят все, подписчикам может прийти уведомление."]};
+const outLangs = () => P.outputs.map(o => o.replace(/^video_|\.mp4$/g, ""));
+const tubeLang = () => { const ls = outLangs(), y = P.youtube || {}; return y.id ? y.lang : ls.includes(pubLang) ? pubLang : ls.includes("en") ? "en" : ls[0]; };
+function pubBlock(l) {      // что мешает отправить; пусто — можно
+  if (P.fact_gate && (P.fact_problems || []).length) return "Сначала разберитесь с фактами на вкладке «Сценарий».";
+  if (!(P.cues || {})[l]) return "Видео собрано старой версией студии. Соберите его заново, чтобы субтитры совпали.";
+  if (!TUBE) return "Проверяю подключение канала…";
+  if (!TUBE.channel) return "Канал ещё не подключён. Это делается один раз в полной версии, лучше на компьютере: ролик → «Публикатор».";
+  return "";
+}
+function vPub() {
+  if (!P.outputs.length) return "";
+  const y = P.youtube || {}, l = tubeLang(), ls = outLangs(), cv = (P.covers || {})[l], ts = (((P.pack || {})[l] || {}).titles || []), m = P.status.montage, dis = busy() ? "disabled" : "", why = pubBlock(l), n = m.msg || "";
+  return `<h2>Публикация на YouTube</h2>
+  ${m.state == "running" ? `<p class="run" role="status">${esc(cap(n))}</p>` : m.state == "error" ? `<p class="err">${esc(n)}</p>` : ""}
+  ${y.id ? `<p>Ролик загружен: <a href="https://youtu.be/${esc(y.id)}" target="_blank" rel="noopener">youtu.be/${esc(y.id)}</a></p>${(y.warn || []).map(w => `<p class="err">${esc(cap(w))}</p>`).join("")}`
+    : ls.length > 1 ? `<label>Какое видео<select id="pubLang">${ls.map(k => `<option value="${esc(k)}" ${k == l ? "selected" : ""}>${esc(CFG.voices[k] || k)}</option>`).join("")}</select></label>` : ""}
+  <h3>Обложка</h3>
+  ${cv ? `<div class="covers">${cv.items.map((h, i) => `<button data-do="cover" data-v="${i}" aria-pressed="${i == cv.pick}" ${dis}><img alt="Обложка: ${esc(h.text)}" src="${file("output", h.file)}${ver("output/" + h.file)}"><span>${i == cv.pick ? "Выбрана" : "Выбрать"}</span></button>`).join("")}</div><button class="text" data-do="coverText" ${dis}>Изменить надпись на выбранной</button>`
+    : P.has_thumb ? `<p class="mute">Фон готов, осталось добавить надпись.</p><button class="quiet" data-do="covers" ${dis}>Сделать обложки</button>`
+    : `<p class="mute">Без обложки YouTube поставит случайный кадр.</p><button class="quiet" data-do="thumb" ${dis}>Нарисовать фон обложки</button>`}
+  <h3>Название</h3>
+  ${ts.length ? `<p>${esc(ts[0].title)}</p>${ts[0].notes.map(x => `<p class="mute">${esc(x)}</p>`).join("")}<button class="text" data-do="titles" ${dis}>Выбрать другое</button>` : `<p class="mute">Команда предложит варианты названия, описание и теги.</p><button class="quiet" data-do="makeSeo" ${dis}>Подготовить тексты</button>`}
+  ${why ? `<p class="mute">${why}</p>` : ""}
+  <div class="row"><button data-do="publish" ${dis || (why ? "disabled" : "")}>${y.id ? "Обновить на YouTube" : "Загрузить на YouTube"}</button>${y.id ? `<a class="btn quiet" href="https://studio.youtube.com/video/${esc(y.id)}/edit" target="_blank" rel="noopener">YouTube Studio</a>` : ""}</div>`;
+}
+const lz = n => String(n).padStart(2, "0"), localTime = d => `${d.getFullYear()}-${lz(d.getMonth() + 1)}-${lz(d.getDate())}T${lz(d.getHours())}:${lz(d.getMinutes())}`;
+function soon() { const d = new Date(); d.setUTCHours(17, 0, 0, 0); if (d - Date.now() < 3 * 36e5) d.setUTCDate(d.getUTCDate() + 1); return d; }   // вечер в Европе, день в США — как в полной версии
+function publish() {
+  const l = tubeLang(), y = P.youtube || {}, others = Object.keys(CFG.tube_langs).filter(k => k != l);
+  const send = body => post("publish", {lang: l, ...body}).then(() => toast("Отправка началась. Телефон можно закрыть."));
+  const more = `<label class="check"><input type="checkbox" name="tr" checked>Перевести название, описание и субтитры: ${plural(others.length, "язык", "языка", "языков")}</label>
+  <label class="check"><input type="checkbox" name="ai" checked>Пометить кадры как созданные ИИ</label><p class="mute">YouTube требует эту пометку для реалистичных кадров, созданных ИИ.</p>`;
+  if (y.id) return sheet(`<h2>Обновить на YouTube?</h2><p>Название, описание, обложка и недостающие субтитры обновятся. Само видео и то, кто его видит, не изменятся.</p>${more}${foot("Обновить")}`, f => send({langs: f.get("tr") ? others : [], ai: !!f.get("ai")}));
+  sheet(`<h2>Загрузить на YouTube</h2><p>Канал «${esc(TUBE.channel.title)}»</p>
+  <label>Кто увидит<select name="privacy">${Object.entries(PRIVACY).map(([k, [t]]) => `<option value="${k}">${t}</option>`).join("")}</select></label><p class="mute" id="pvHint">${PRIVACY.private[1]}</p>
+  <label id="pvTime" hidden>Когда открыть, по времени телефона<input type="datetime-local" name="at" value="${localTime(soon())}"></label>
+  ${more}${foot("Загрузить")}`, f => {
+    const privacy = f.get("privacy"), at = new Date(f.get("at"));
+    if (privacy == "schedule" && !(at - Date.now() > 16 * 6e4)) { toast("Выберите время хотя бы на 20 минут позже текущего"); return false; }
+    return send({privacy, at: privacy == "schedule" ? at.toISOString().slice(0, 19) + "Z" : "", langs: f.get("tr") ? others : [], ai: !!f.get("ai")});
+  });
+}
+function titles() {
+  const l = tubeLang(), ts = P.pack[l].titles;
+  sheet(`<h2>Название</h2>${ts.map((t, i) => `<label class="check top"><input type="radio" name="t" value="${i}" ${i ? "" : "checked"}><span>${esc(t.title)}${t.notes.map(n => `<small>${esc(n)}</small>`).join("")}</span></label>`).join("")}
+  <label>Или своё, лучше до 60 знаков<input name="own" maxlength="100"></label>${foot("Сохранить")}`, async f => {
+    await api(`projects/${P.id}/title/${l}`, "PUT", {title: f.get("own").trim() || ts[+f.get("t")].title}); await load();
+  });
+}
+function coverText() {
+  const l = tubeLang(), c = P.covers[l], h = c.items[c.pick];
+  sheet(`<h2>Надпись на обложке</h2><label>Текст, 2–4 слова<input name="text" maxlength="60" required value="${esc(h.text)}"></label><label>Какое слово выделить жёлтым<input name="accent" maxlength="60" value="${esc(h.accent || "")}"></label>${foot("Перерисовать")}`, async f => {
+    await api(`projects/${P.id}/covers/${l}/${c.pick}`, "PUT", {text: f.get("text").trim(), accent: f.get("accent").trim()}); await load();
+  });
+}
+
+/* ---------- свой клип или кадр ---------- */
+async function more(k) {
+  const h = allShots().find(x => x.key == k), id = P.id, {prompt} = await api(`projects/${id}/shots/${k}/prompt`), off = busy();
+  sheet(`<h2>${shotName(h)}</h2><p class="mute">Кадр можно оживить во Flow и загрузить клип сюда. Без клипа студия оживит кадр движением камеры.</p>
+  ${hasImage(k) ? `<a class="btn quiet wide" href="${file("images", k + ".png")}" download="scene-${k.replace("_", "-")}.png">1. Скачать кадр</a>` : ""}
+  <label>2. Промпт для Flow<textarea id="flow" readonly rows="4">${esc(prompt)}</textarea></label><button type="button" class="quiet wide" data-do="copyFlow">Скопировать промпт</button>
+  <label class="btn wide pick ${off ? "off" : ""}"><span id="up">${off ? "Команда работает, загрузить пока нельзя" : clipOf(k) ? "3. Заменить клип или кадр" : "3. Загрузить клип или кадр"}</span><input type="file" id="own" data-key="${k}" data-pid="${id}" accept="video/mp4,video/quicktime,video/webm,image/png,image/jpeg,image/webp" ${off ? "disabled" : ""}></label>
+  <div class="row"><button type="submit" class="quiet">Закрыть</button></div>`, () => {});
+}
+const EXT = {"video/mp4": ".mp4", "video/quicktime": ".mov", "video/webm": ".webm", "image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp"};
+function upload(pid, key, f, progress) {
+  return new Promise((yes, no) => {
+    const ext = EXT[f.type] || (f.name.match(/\.(mp4|mov|webm|png|jpe?g|webp)$/i) || [""])[0].toLowerCase();
+    if (!ext) return no(new Error("Нужно видео mp4, mov, webm или картинка png, jpg, webp"));
+    const x = new XMLHttpRequest(), fd = new FormData();
+    fd.append("files", f, `scene-${key.replace("_", "-")}${ext}`);
+    x.open("POST", `/api/projects/${pid}/media`); x.setRequestHeader("X-Studio-App", "1");
+    x.upload.onprogress = e => e.lengthComputable && progress(Math.round(e.loaded / e.total * 100));
+    x.onerror = () => no(new Error("Связь прервалась, файл не загружен"));
+    x.onload = () => {
+      let j = {}; try { j = JSON.parse(x.responseText); } catch {}
+      if (x.status == 401) no(new Locked("Нужно войти"));
+      else if (x.status != 200) no(new Error(typeof j.detail == "string" ? j.detail : "Файл не загружен, попробуйте ещё раз"));
+      else if (!j.placed.length) no(new Error("Студия не смогла прочитать этот файл"));
+      else yes();
+    };
+    x.send(fd);
+  });
+}
+document.addEventListener("change", async e => {
+  const t = e.target;
+  if (t.id == "pubLang") { pubLang = t.value; draw(); }
+  if (t.name == "privacy") { $("#pvHint").textContent = PRIVACY[t.value][1]; $("#pvTime").hidden = t.value != "schedule"; }
+  if (t.id == "own" && t.files[0]) {
+    const label = $("#up"), was = label.textContent; t.disabled = true;
+    try {
+      await upload(t.dataset.pid, t.dataset.key, t.files[0], n => { label.textContent = n < 100 ? `Загружаю, ${n}%` : "Студия проверяет файл…"; });
+      if (t.isConnected && $("#sheet").open) $("#sheet").close();
+      toast("Файл загружен"); await load();
+    } catch (x) { label.textContent = was; t.disabled = false; t.value = ""; fail(x); }
+  }
+});
 
 /* ---------- окна ---------- */
 function sheet(html, submit) {
@@ -244,8 +365,9 @@ function editScene(n) {
 }
 function view(k) {
   const v = $("#viewer");
-  v.innerHTML = `<div class="pan"><img alt="Кадр ${k}" src="${file("images", k + ".png")}?t=${P.image_v[k + ".png"]}"></div><div class="foot"><button class="wide quiet" data-do="close">Закрыть</button></div>`;
-  v.querySelector(".pan").onclick = e => e.currentTarget.classList.toggle("zoom");
+  const clip = clipOf(k), isPic = clip && /\.(png|jpe?g|webp)$/i.test(clip);
+  v.innerHTML = `<div class="pan">${clip && !isPic ? `<video controls playsinline src="${file("clips", clip)}${ver("clips/" + clip)}"></video>` : `<img alt="Кадр ${k}" src="${clip ? file("clips", clip) + ver("clips/" + clip) : file("images", k + ".png") + ver(`images/${k}.png`)}">`}</div><div class="foot"><button class="wide quiet" data-do="close">Закрыть</button></div>`;
+  if (v.querySelector("img")) v.querySelector(".pan").onclick = e => e.currentTarget.classList.toggle("zoom");
   v.showModal();
 }
 
@@ -299,9 +421,20 @@ function menu() {
   <h2>Студия</h2><p class="mute">Версия ${esc(CFG.version)}</p><div class="row"><a class="btn quiet" href="/">Полная версия</a><button type="button" class="quiet" data-do="logout">Выйти</button></div><div class="row"><button type="submit" class="quiet">Закрыть</button></div>`, () => {});
 }
 
+async function copy(t) {
+  if (navigator.clipboard) await navigator.clipboard.writeText(t.value); else { t.select(); document.execCommand("copy"); }
+  toast("Скопировано");
+}
+
 /* ---------- нажатия ---------- */
 const DO = {
   home: () => { location.hash = ""; }, retry: show, open: v => { location.hash = v; }, tab: go, "new": () => newFilm(), launch,
+  stop: () => ask("Остановить команду?", "Рисование прервётся на текущем кадре, остальные этапы дойдут до конца. Готовое сохранится, потом можно продолжить.", "Остановить", () => post("autopilot/stop")),
+  publish, titles, coverText, more,
+  cover: async i => { await api(`projects/${P.id}/covers/${tubeLang()}/${i}`, "PUT", {}); await load(); },
+  covers: () => post(`covers/${tubeLang()}`), makeSeo: () => post(`seo/${tubeLang()}`),
+  thumb: () => CFG.image_usd ? ask("Нарисовать фон обложки?", `Это платно, около ${usd(CFG.image_usd)}.`, "Нарисовать", () => post("thumbnail")) : post("thumbnail"),
+  copyFlow: async () => { await copy($("#flow")); },
   close: (_, b) => b.closest("dialog").close(),
   menu,
   pushOn: async () => { await enablePush(); if ($("#sheet").open) $("#sheet").close(); drawn = ""; draw(); },
@@ -323,9 +456,7 @@ const DO = {
     const r = await fetch(file("output", `seo_${l}.txt`), {cache: "no-store"});
     if (!r.ok) throw new Error("Не удалось открыть текст");
     sheet(`<h2>Название и описание</h2><label>Текст для YouTube<textarea id="seo" readonly rows="12">${esc(await r.text())}</textarea></label>${foot("Скопировать")}`, async () => {
-      const t = $("#seo");
-      if (navigator.clipboard) await navigator.clipboard.writeText(t.value); else { t.select(); document.execCommand("copy"); }
-      toast("Скопировано");
+      await copy($("#seo"));
     });
   },
 };
@@ -337,6 +468,7 @@ document.addEventListener("click", async e => {
   b.disabled = false;
 });
 document.addEventListener("toggle", e => { if (e.target.id == "log") logOpen = e.target.open; }, true);
+$("#viewer").addEventListener("close", e => { e.target.innerHTML = ""; });      // клип не должен играть дальше
 addEventListener("hashchange", show);
 document.addEventListener("visibilitychange", () => { if (document.hidden) clearTimeout(timer); else if (!$("#login")) load(); });
 addEventListener("online", () => { if (!$("#login")) load(); });

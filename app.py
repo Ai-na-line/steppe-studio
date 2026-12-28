@@ -272,6 +272,8 @@ def launch(bg: BackgroundTasks, pid: str, stage: str, fn, *args, msg="в оче�
                 await asyncio.to_thread(fn, pid, *args)
         finally:
             ACTIVE.discard((pid, key))
+            if key == "autopilot":
+                STOP.discard(pid)
             if key == "autopilot" or time.monotonic() - began >= LONG_JOB:
                 try:
                     p = load(pid)
@@ -921,6 +923,8 @@ async def run_images(pid: str, only: str | None = None, force: bool = False, not
             [sh for sh in plan if force or not (imgdir / f"{sh['key']}.png").exists() or sh["key"] in stale]
         for k, sh in enumerate(todo, 1):
             key = sh["key"]
+            if pid in STOP:     # кадры платные: останавливаемся сразу, а не после последнего
+                break
             set_status(pid, "images", "running", f"Кадр {key} ({k}/{len(todo)})")
             prompt = (f"{style}\n\nScene: {sh['image_prompt']}\n\n"
                       "Cinematic 16:9 film still, photorealistic, no text, no captions, no watermark.")
@@ -976,6 +980,8 @@ async def check_frames(pid: str, force: bool = False) -> list[str]:
     scenes = [(sc, [sh for sh in shots.of_scene(sc) if sh["key"] in todo]) for sc in s["scenes"]]
     scenes = [(sc, own) for sc, own in scenes if own]
     for i, (sc, own) in enumerate(scenes, 1):
+        if pid in STOP:
+            break
         set_status(pid, "images", "running", f"Проверяю кадры сцены {sc['n']} ({i}/{len(scenes)})")
         keys = [sh["key"] for sh in own]
         marks = {k: quality.stamp(d / f"{k}.png") for k in keys}
@@ -1672,12 +1678,24 @@ def approved(p: dict, what: str) -> bool:
     return bool(p.get("script")) and (p.get("approved") or {}).get(what) == approval_fp(p, what)
 
 
+STOP: set[str] = set()      # проекты, где человек нажал «Остановить»
+
+
+class Stopped(Exception):
+    pass
+
+
 async def run_autopilot(pid: str, o: AutoReq):
     """Проводит проект через все этапы, пропуская уже готовые. Останавливается на первой ошибке
     и перед тратой денег сверх бюджета. Veo не запускает — клипы дорогие, это решение вручную."""
-    def step(msg, state="running", need=""):     # need — чего ждём от человека: по нему программа на телефоне показывает кнопку
+    def put(msg, state, need=""):
         mutate(pid, lambda p: p.update(autopilot={"state": state, "msg": msg, "need": need, "t": time.time()}))
         log(pid, f"Автопилот: {msg}")
+
+    def step(msg, state="running", need=""):     # need — чего ждём от человека: по нему программа на телефоне показывает кнопку
+        if pid in STOP and state != "done":
+            raise Stopped
+        put(msg, state, need)
 
     def failed(stage):
         return load(pid)["status"][stage]["state"] == "error"
@@ -1792,8 +1810,10 @@ async def run_autopilot(pid: str, o: AutoReq):
                     await run_covers(pid, lang)
         spent = sum(c["usd"] for c in load(pid).get("costs", []))
         step(f"готово: видео {', '.join(o.langs)} собрано, расходы проекта ≈ ${spent:.2f}", "done")
+    except Stopped:
+        put("остановлено вами", "stopped")
     except Exception as e:
-        step(f"ошибка: {e}", "error")
+        put(f"ошибка: {e}", "error")
 
 
 # ---------- API ----------
@@ -1927,6 +1947,18 @@ def create_project(req: NewProject):
     return p
 
 
+def file_versions(d: Path, sub: str) -> dict[str, int]:
+    """Файл → время изменения: телефон скачивает картинку или видео заново, только если они поменялись."""
+    out = {}
+    for f in (d / sub).glob("[!.]*"):
+        try:
+            if f.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp", ".mp4", ".mov", ".webm"):
+                out[f"{sub}/{f.name}"] = int(f.stat().st_mtime)
+        except OSError:     # временный файл монтажа уже убран
+            pass
+    return out
+
+
 @app.get("/api/projects/{pid}")
 def get_project(pid: str):
     p = load(pid)
@@ -1944,7 +1976,8 @@ def get_project(pid: str):
     p["fact_gate"] = FACT_GATE
     p["pack"] = {x: pack.pairs(s, (p.get("covers") or {}).get(x)) for x, s in (p.get("seo") or {}).items()}
     p["frames"] = frames_state(p) if p.get("script") else {}
-    p["image_v"] = {n: int((d / "images" / n).stat().st_mtime) for n in p["images"]}
+    p["file_v"] = {**file_versions(d, "images"), **file_versions(d, "clips"), **file_versions(d, "output")}
+    p["stopping"] = pid in STOP
     p["approval"] = {w: approved(p, w) for w in ("script", "images")}
     p["frame_check"] = bool(llm.providers_for("frames"))
     p["maps"] = {}
@@ -2058,6 +2091,12 @@ def check_key(pid: str, key: str) -> dict:
     if not shots.KEY_RE.fullmatch(key) or not sh:
         raise HTTPException(404, "Такого плана нет")
     return sh
+
+
+@app.get("/api/projects/{pid}/shots/{key}/prompt")
+def shot_prompt(pid: str, key: str):
+    """Промпт, с которым кадр оживляют во Flow."""
+    return {"prompt": shots.flow_prompt(check_key(pid, key))}
 
 
 @app.post("/api/projects/{pid}/shots/{key}/image")
@@ -2766,6 +2805,20 @@ def autopilot(pid: str, req: AutoReq, bg: BackgroundTasks):
         raise HTTPException(409, "В проекте уже идёт работа")
     mutate(pid, lambda p: p.update(autopilot={"state": "running", "msg": "запуск", "t": time.time()}, auto=req.model_dump()))
     launch(bg, pid, "", run_autopilot, req, key="autopilot")
+    return {"ok": True}
+
+
+@app.post("/api/projects/{pid}/autopilot/stop")
+def stop_autopilot(pid: str):
+    """Рисование и проверка кадров прерываются на текущем кадре, остальные этапы доходят до конца."""
+    load(pid)
+    if (pid, "autopilot") not in ACTIVE:
+        raise HTTPException(409, "Команда сейчас не работает")
+    STOP.add(pid)
+    if (pid, "autopilot") not in ACTIVE:    # закончил в этот самый миг: просьба не должна остаться на следующий запуск
+        STOP.discard(pid)
+        return {"ok": True}
+    log(pid, "Автопилот: останавливаю по вашей просьбе")
     return {"ok": True}
 
 

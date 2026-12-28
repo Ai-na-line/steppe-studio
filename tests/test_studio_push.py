@@ -159,6 +159,8 @@ def test_notes():
                    ({"state": "done", "msg": "x"}, "video"), ({"state": "error", "msg": "остановлен: x"}, "now")):
         assert push.autopilot_note({**p, "autopilot": a})[2] == "/m/#aaaaaaaa/" + tab
     assert push.autopilot_note(p) is None and push.stage_note(p, "voice") is None and push.stage_note(p, "autopilot") is None
+    p["status"]["scenes"] = {"state": "done", "msg": "ролик на YouTube, замечаний: 1"}
+    assert push.stage_note(p, "scenes")[1] == "Ролик на YouTube, замечаний: 1"
     assert push.stage_note(p, "montage") == ("N", "Монтаж: готово: en", "/m/#aaaaaaaa/video")
 
 
