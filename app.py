@@ -28,7 +28,7 @@ from fastapi.responses import FileResponse, HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from studio import cite, cover, cut, facts, feed, helpers, llm, maps, mobile, motion, pack, publish, quality, shorts, shots, smart, score
+from studio import cite, cover, cut, facts, feed, helpers, llm, maps, mobile, motion, pack, publish, push, quality, shorts, shots, smart, score
 from studio.llm import GEMINI_KEY, post_retry
 
 VERSION = "5.14.0"
@@ -84,6 +84,7 @@ app = FastAPI(title="Steppe Studio")
 ADMIN_USER = os.getenv("ADMIN_USER", "admin")
 ADMIN_PASS = os.getenv("ADMIN_PASS", "")
 MOBILE = mobile.Sessions(ROOT_DATA, ADMIN_USER, ADMIN_PASS)
+PUSH = push.Push(ROOT_DATA, lambda: MOBILE.mark())
 
 
 @app.middleware("http")
@@ -215,6 +216,12 @@ def model_label(task: str) -> str:
     return "Gemini" if prov == "gemini" else "—"
 
 
+def notify(note: tuple[str, str, str] | None, tag: str):
+    """Уведомление на телефоны. Отдельный поток: медленная сеть не задерживает работу студии."""
+    if note:
+        threading.Thread(target=PUSH.send, args=(*note, tag), daemon=True).start()
+
+
 def _recover_after_restart():
     """После перезапуска контейнера фоновые задачи потеряны: этапы, застрявшие в «работает»,
     честно помечаем ошибкой, чтобы их можно было запустить снова."""
@@ -230,6 +237,7 @@ def _recover_after_restart():
             if (p.get("autopilot") or {}).get("state") == "running":
                 p["autopilot"].update(state="error", msg="прервано перезапуском")
                 changed = True
+                notify(push.autopilot_note(p), p["id"])
             if changed:
                 _write(f, p)
         except Exception:
@@ -241,6 +249,7 @@ _recover_after_restart()
 # ---------- фоновые задачи ----------
 # (pid, этап) → идёт работа. Повторное нажатие кнопки не запускает вторую копию.
 ACTIVE: set[tuple[str, str]] = set()
+LONG_JOB = 60       # секунд: о более коротких этапах, запущенных вручную, телефон не уведомляем
 
 
 def launch(bg: BackgroundTasks, pid: str, stage: str, fn, *args, msg="в очереди", key: str | None = None):
@@ -253,6 +262,8 @@ def launch(bg: BackgroundTasks, pid: str, stage: str, fn, *args, msg="в оче�
     if stage:
         set_status(pid, stage, "running", msg)
 
+    began = time.monotonic()
+
     async def runner():
         try:
             if inspect.iscoroutinefunction(fn):
@@ -261,6 +272,12 @@ def launch(bg: BackgroundTasks, pid: str, stage: str, fn, *args, msg="в оче�
                 await asyncio.to_thread(fn, pid, *args)
         finally:
             ACTIVE.discard((pid, key))
+            if key == "autopilot" or time.monotonic() - began >= LONG_JOB:
+                try:
+                    p = load(pid)
+                    notify(push.autopilot_note(p) if key == "autopilot" else push.stage_note(p, stage), pid)
+                except Exception:       # проект удалили, пока шла работа
+                    pass
     bg.add_task(runner)
 
 
@@ -2795,6 +2812,43 @@ async def mobile_login(req: LoginReq, request: Request, response: Response):
         raise HTTPException(401, "Неверное имя или пароль")
     https = "https" in (request.url.scheme, request.headers.get("x-forwarded-proto", ""))
     response.set_cookie(mobile.COOKIE, MOBILE.issue(), max_age=mobile.LIFETIME, httponly=True, samesite="strict", secure=https)
+    return {"ok": True}
+
+
+class PushKeys(BaseModel):
+    p256dh: str = Field(min_length=80, max_length=100, pattern=r"^[A-Za-z0-9_=-]+$")
+    auth: str = Field(min_length=20, max_length=30, pattern=r"^[A-Za-z0-9_=-]+$")
+
+
+class PushSub(BaseModel):
+    endpoint: str = Field(max_length=1000)
+    keys: PushKeys
+    test: bool = False      # прислать пробное уведомление
+
+
+class PushDrop(BaseModel):
+    endpoint: str = Field(max_length=1000)
+
+
+@app.get("/api/mobile/push")
+def push_key():
+    return {"key": PUSH.public_key()}
+
+
+@app.post("/api/mobile/push")
+def push_on(req: PushSub):
+    if not push.good_endpoint(req.endpoint):
+        raise HTTPException(400, "Эта служба уведомлений не поддерживается")
+    PUSH.add({"endpoint": req.endpoint, "keys": req.keys.model_dump()})
+    if req.test and (bad := PUSH.send("Steppe Studio", "Уведомления включены. Студия сообщит, когда понадобится ваше решение.", only=req.endpoint)):
+        PUSH.drop(req.endpoint)
+        raise HTTPException(502, "Уведомления не включены: " + bad[0])
+    return {"ok": True}
+
+
+@app.delete("/api/mobile/push")
+def push_off(req: PushDrop):
+    PUSH.drop(req.endpoint)
     return {"ok": True}
 
 

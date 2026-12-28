@@ -23,6 +23,7 @@ services:
       - SCRIPT_REVIEW=${SCRIPT_REVIEW:-1}
       - FACT_GATE=${FACT_GATE:-1}
       - FACT_CONTACT=${FACT_CONTACT:-}
+      - PUSH_CONTACT=${PUSH_CONTACT:-}
       - KEN_BURNS=${KEN_BURNS:-1}
       - FLOW_PER_DAY=${FLOW_PER_DAY:-5}
       - VOICE_RATE=${VOICE_RATE:-+0%}

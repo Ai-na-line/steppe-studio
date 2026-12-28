@@ -105,7 +105,7 @@ function vNow() {
   if (busy()) {
     title = "Команда работает";
     note = a.state == "running" ? cap(a.msg) : run ? `${run[1]}: ${S[run[0]].msg || "идёт работа"}` : "";
-    buttons = "";
+    buttons = pushOn || pushHint() ? "" : `<button class="quiet" data-do="pushOn">Сообщить, когда понадоблюсь</button>`;
   } else if (a.state == "waiting") {
     cls = "you"; title = "Нужно ваше решение"; note = cap(a.msg.replace(/^ждёт вас: /, ""));
     const go = (t, s) => `<button data-do="tab" data-v="${t}">${s}</button>`;
@@ -195,7 +195,7 @@ function login() {
   $("#main").innerHTML = `<h2>Вход</h2><p class="mute">Имя и пароль те же, что у студии на компьютере.</p><form id="login"><label>Имя<input name="user" autocomplete="username" autocapitalize="none" autocorrect="off" required></label><label>Пароль<input name="password" type="password" autocomplete="current-password" required></label><div class="row"><button type="submit">Войти</button></div></form>`;
   $("#login").onsubmit = async e => {
     e.preventDefault(); const f = new FormData(e.target), b = e.target.querySelector("button"); b.disabled = true;
-    try { await api("mobile/login", "POST", {user: f.get("user"), password: f.get("password")}); hush(); await show(); shared(); } catch (x) { toast(x.message); b.disabled = false; }
+    try { await api("mobile/login", "POST", {user: f.get("user"), password: f.get("password")}); hush(); await show(); shared(); syncPush(); } catch (x) { toast(x.message); b.disabled = false; }
   };
 }
 function newFilm(url = "", title = "") {
@@ -249,12 +249,64 @@ function view(k) {
   v.showModal();
 }
 
+/* ---------- уведомления ---------- */
+let pushOn = false;
+const canPush = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+const iPhone = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform == "MacIntel" && navigator.maxTouchPoints > 1);
+function pushHint() {       // почему включить нельзя; пусто — можно
+  if (!isSecureContext) return "Уведомления работают только по адресу с HTTPS. Как его получить, написано в README студии.";
+  if (!canPush()) return iPhone && !navigator.standalone ? "Сначала добавьте студию на экран «Домой» и откройте её оттуда. Нужна iOS 16.4 или новее." : "Этот браузер не поддерживает уведомления.";
+  if (Notification.permission == "denied") return "Уведомления запрещены. Разрешите их для студии в настройках телефона или браузера.";
+  return "";
+}
+const keyBytes = s => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - s.length % 4) % 4)), c => c.charCodeAt(0));
+async function subscribe(test) {
+  const reg = await Promise.race([navigator.serviceWorker.ready, new Promise((_, no) => setTimeout(() => no(new Error("Программа ещё не готова. Закройте её, откройте снова и повторите.")), 10000))]);
+  const key = keyBytes((await api("mobile/push")).key);
+  let sub = await reg.pushManager.getSubscription();
+  const old = sub && sub.options.applicationServerKey && new Uint8Array(sub.options.applicationServerKey);
+  if (old && (old.length != key.length || old.some((b, i) => b != key[i]))) { await sub.unsubscribe(); sub = null; }   // студию переустановили
+  if (!sub && !test) return;
+  if (!sub) try { sub = await reg.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: key}); }
+    catch { throw new Error("Телефон не смог подключиться к службе уведомлений. Проверьте интернет и попробуйте снова."); }
+  const {endpoint, keys} = sub.toJSON();
+  try { await api("mobile/push", "POST", {endpoint, keys, test}); } catch (e) { if (test) await sub.unsubscribe(); throw e; }
+  pushOn = true;
+}
+async function enablePush() {
+  const why = pushHint();
+  if (why) throw new Error(why);
+  if (await Notification.requestPermission() != "granted") throw new Error("Без разрешения телефона уведомления не придут");
+  await subscribe(true);
+  toast("Уведомления включены, пробное уже отправлено");
+}
+async function disablePush() {
+  pushOn = false;
+  if (!canPush()) return;
+  const reg = await navigator.serviceWorker.getRegistration("/m/"), sub = reg && await reg.pushManager.getSubscription();
+  if (!sub) return;
+  await api("mobile/push", "DELETE", {endpoint: sub.endpoint});
+  await sub.unsubscribe();
+}
+async function syncPush() {     // при каждом открытии: студия могла забыть телефон, а телефон — сменить адрес
+  if (!isSecureContext || !canPush() || Notification.permission != "granted") return;
+  try { await subscribe(false); drawn = ""; if (LIST || P) draw(); } catch {}
+}
+function menu() {
+  const why = pushHint();
+  sheet(`<h2>Уведомления</h2><p class="mute">${why || (pushOn ? "Включены. Студия сообщит, когда нужно ваше решение, ролик готов или работа остановилась." : "Студия сообщит, когда нужно ваше решение, ролик готов или работа остановилась.")}</p>
+  ${why ? "" : `<button type="button" class="wide ${pushOn ? "quiet" : ""}" data-do="${pushOn ? "pushOff" : "pushOn"}">${pushOn ? "Выключить уведомления" : "Включить уведомления"}</button>`}
+  <h2>Студия</h2><p class="mute">Версия ${esc(CFG.version)}</p><div class="row"><a class="btn quiet" href="/">Полная версия</a><button type="button" class="quiet" data-do="logout">Выйти</button></div><div class="row"><button type="submit" class="quiet">Закрыть</button></div>`, () => {});
+}
+
 /* ---------- нажатия ---------- */
 const DO = {
   home: () => { location.hash = ""; }, retry: show, open: v => { location.hash = v; }, tab: go, "new": () => newFilm(), launch,
   close: (_, b) => b.closest("dialog").close(),
-  menu: () => sheet(`<h2>Steppe Studio</h2><p class="mute">Версия ${esc(CFG.version)}</p><div class="row"><a class="btn quiet" href="/">Полная версия</a><button type="button" class="quiet" data-do="logout">Выйти</button></div><div class="row"><button type="submit">Закрыть</button></div>`, () => {}),
-  logout: async () => { await api("mobile/logout", "POST"); location.reload(); },
+  menu,
+  pushOn: async () => { await enablePush(); if ($("#sheet").open) $("#sheet").close(); drawn = ""; draw(); },
+  pushOff: async () => { await disablePush(); $("#sheet").close(); toast("Уведомления выключены"); },
+  logout: async () => { await disablePush(); await api("mobile/logout", "POST"); location.reload(); },
   resume: () => P.auto ? start(P.auto) : launch(),
   approve: async v => {
     await api(`projects/${P.id}/approve`, "POST", {what: v});
@@ -298,5 +350,11 @@ function shared() {
   const m = all.match(/https?:\/\/(?:www\.|m\.)?(?:youtube\.com|youtu\.be)\/[^\s]+/);
   if (m) newFilm(m[0], (q.get("title") || "").slice(0, 120)); else toast("В этом сообщении нет ссылки на YouTube");
 }
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("/m/sw.js").catch(() => {});
-show().then(shared);
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("/m/sw.js").catch(() => {});
+  navigator.serviceWorker.addEventListener("message", e => {        // нажали на уведомление при открытой программе
+    if (!/^#[a-f0-9]{8}(\/\w+)?$/.test(e.data.go || "")) return;
+    if (location.hash == e.data.go) load(); else location.hash = e.data.go;
+  });
+}
+show().then(() => { shared(); if (!$("#login")) syncPush(); });

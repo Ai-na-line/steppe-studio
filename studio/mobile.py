@@ -44,6 +44,10 @@ class Sessions:
         until = str(int(time.time()) + LIFETIME)
         return f"{until}.{self._sign(until)}"
 
+    def mark(self) -> str:
+        """Метка нынешнего имени и пароля: по ней отключаются уведомления на старых телефонах."""
+        return self._sign("push")
+
     def valid(self, token: str | None) -> bool:
         until, _, sign = (token or "").partition(".")
         if not (until.isascii() and until.isdigit() and sign.isascii()) or len(until) > 12 or int(until) < time.time():
