@@ -29,7 +29,7 @@ from pydantic import BaseModel, Field
 from studio import cite, cover, cut, facts, feed, helpers, llm, maps, motion, pack, publish, quality, shorts, shots, smart, score
 from studio.llm import GEMINI_KEY, post_retry
 
-VERSION = "5.13.0"
+VERSION = "5.14.0"
 BASE = Path(__file__).parent
 ROOT_DATA = Path(os.getenv("DATA_DIR", BASE / "data"))
 DATA = ROOT_DATA / "projects"
@@ -2022,9 +2022,44 @@ def shot_image(pid: str, key: str, bg: BackgroundTasks):
     return {"ok": True}
 
 
+OWN_VOICE = re.compile(r"voice-([a-z]{2})-0*(\d{1,3})\.(wav|mp3|m4a|flac)")
+
+
+async def put_voice(pid: str, f: UploadFile, lang: str, n: int, ext: str) -> str | None:
+    """Своя запись реплики вместо синтеза. Возвращает причину отказа или None."""
+    p = load(pid)
+    lines = [x["narration"] for x in (p.get("script") or {}).get("scenes", [])]
+    if lang not in VOICES or not 1 <= n <= len(lines):
+        return "нет такого языка или сцены"
+    text = lines[n - 1] if lang == "en" else p.get("tcache", {}).get(lang, {}).get(smart.fp(lines[n - 1]))
+    if text is None:
+        return "сначала нужен перевод реплики"
+    if {(pid, "voice"), (pid, "montage"), (pid, "autopilot")} & ACTIVE:
+        return "сейчас идёт озвучка или монтаж"
+    out = pdir(pid) / "audio" / lang
+    out.mkdir(parents=True, exist_ok=True)
+    raw, tmp = out / f".{n:03d}.{ext}", out / f".{n:03d}.new.mp3"
+    try:
+        with open(raw, "wb") as w:
+            await asyncio.to_thread(shutil.copyfileobj, f.file, w)
+        await asyncio.to_thread(run_ff, ["ffmpeg", "-y", "-v", "error", "-i", str(raw), "-vn", "-ar", "48000", "-b:a", "192k", str(tmp)], "озвучка")
+        if ffprobe_dur(tmp) < .3:
+            return "файл не читается"
+        os.replace(tmp, out / f"{n:03d}.mp3")
+    except RuntimeError:
+        return "файл не читается"
+    finally:
+        raw.unlink(missing_ok=True)
+        tmp.unlink(missing_ok=True)
+    # отпечаток как у синтеза: реплика не изменилась — кнопка «Озвучить» запись не перезапишет
+    fpv = smart.fp(text, VOICES[lang][1], VOICE_RATE)
+    mutate(pid, lambda q: q["assets"].setdefault("voice", {}).setdefault(lang, {}).__setitem__(str(n), fpv))
+    return None
+
+
 @app.post("/api/projects/{pid}/media")
 async def upload_media(pid: str, files: list[UploadFile] = File(...)):
-    """Много файлов сразу: клипы и кадры раскладываются по планам по имени (scene-003-2.mp4)."""
+    """Много файлов сразу: клипы и кадры раскладываются по планам по имени (scene-003-2.mp4), своя озвучка — voice-en-003.wav."""
     d = pdir(pid)
     s = load(pid).get("script")
     known = {sh["key"]: sh for sh in shots.of_script(s)}
@@ -2032,6 +2067,12 @@ async def upload_media(pid: str, files: list[UploadFile] = File(...)):
     for f in files:
         name = Path(f.filename or "").name
         ext = Path(name).suffix.lower()
+        if v := OWN_VOICE.fullmatch(name.lower()):
+            if why := await put_voice(pid, f, v[1], int(v[2]), v[3]):
+                skipped.append(f"{name} ({why})")
+            else:
+                placed.append({"file": name, "key": f"голос {v[1]} {int(v[2]):03d}"})
+            continue
         key = shots.file_key(name)
         if key not in known or ext not in (".mp4", ".mov", ".webm", *cut.IMG):
             skipped.append(name)

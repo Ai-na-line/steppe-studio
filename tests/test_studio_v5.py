@@ -161,6 +161,24 @@ def test_storyboard_to_video(studio, monkeypatch):  # noqa: F811
     work = tmp / "projects" / pid / "work" / "en"
     assert "Канал" in (work / "end.ass").read_text("utf-8") and "Title" in (work / "001.ass").read_text("utf-8")
 
+    # своя запись встаёт вместо синтеза, и повторная озвучка её не трогает
+    wav = tmp / "v.wav"
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "sine=frequency=300:duration=3.4", str(wav)], check=True)
+    def own(name, data):
+        return c.post(f"/api/projects/{pid}/media", files=[("files", (name, data, "audio/wav"))]).json()
+    assert own("voice-en-002.wav", wav.read_bytes())["placed"][0]["key"] == "голос en 002"
+    mp3 = tmp / "projects" / pid / "audio" / "en" / "002.mp3"
+    assert abs(app.ffprobe_dur(mp3) - 3.4) < 0.15 and get()["stale_voice"]["en"] == []
+    before = mp3.read_bytes()
+    for name, data in (("voice-en-099.wav", wav.read_bytes()), ("voice-xx-001.wav", wav.read_bytes()),
+                       ("voice-ru-001.wav", wav.read_bytes()), ("voice-en-002.wav", b"broken")):
+        assert own(name, data)["placed"] == [], name
+    app.ACTIVE.add((pid, "montage"))
+    assert "монтаж" in own("voice-en-002.wav", wav.read_bytes())["skipped"][0]
+    app.ACTIVE.discard((pid, "montage"))
+    c.post(f"/api/projects/{pid}/voice", json={"langs": ["en"]})
+    assert mp3.read_bytes() == before and not list(mp3.parent.glob(".*"))
+
     # новая раскадровка не удаляет старые клипы, а убирает их в архив
     c.post(f"/api/projects/{pid}/storyboard", json={"per": 2, "force": True})
     p = get()
