@@ -6,6 +6,7 @@
 """
 import asyncio
 import calendar
+import hashlib
 import inspect
 import json
 import math
@@ -18,15 +19,16 @@ import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import Literal
 
 import edge_tts
 import httpx
 from fastapi import BackgroundTasks, FastAPI, File, Header, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from studio import cite, cover, cut, facts, feed, helpers, llm, maps, motion, pack, publish, quality, shorts, shots, smart, score
+from studio import cite, cover, cut, facts, feed, helpers, llm, maps, mobile, motion, pack, publish, quality, shorts, shots, smart, score
 from studio.llm import GEMINI_KEY, post_retry
 
 VERSION = "5.14.0"
@@ -81,15 +83,16 @@ app = FastAPI(title="Steppe Studio")
 
 ADMIN_USER = os.getenv("ADMIN_USER", "admin")
 ADMIN_PASS = os.getenv("ADMIN_PASS", "")
+MOBILE = mobile.Sessions(ROOT_DATA, ADMIN_USER, ADMIN_PASS)
 
 
 @app.middleware("http")
 async def basic_auth(request, call_next):
     """Пароль на всю панель, включая файлы. Без ADMIN_PASS — открыто (только для локальной сети)."""
-    if ADMIN_PASS and request.url.path != "/healthz" and not request.url.path.startswith(("/api/inbox/", "/api/helper/")):
+    if ADMIN_PASS and request.url.path != "/healthz" and not request.url.path.startswith(("/api/inbox/", "/api/helper/", "/m/")) \
+            and request.url.path not in ("/m", "/api/mobile/login") and not MOBILE.valid(request.cookies.get(mobile.COOKIE)):
         import base64
         import secrets
-        from fastapi.responses import Response
         h = request.headers.get("authorization", "")
         ok = False
         if h.startswith("Basic "):
@@ -98,6 +101,8 @@ async def basic_auth(request, call_next):
                 ok = secrets.compare_digest(u, ADMIN_USER) and secrets.compare_digest(pw, ADMIN_PASS)
             except Exception:
                 ok = False
+        if not ok and request.headers.get("x-studio-app"):   # у мобильной программы свой экран входа, окно браузера не нужно
+            return Response('{"detail":"Нужно войти"}', status_code=401, media_type="application/json")
         if not ok:
             return Response("Нужен пароль: откройте страницу в обычном браузере (Chrome, Edge) и войдите.",
                             status_code=401, media_type="text/plain; charset=utf-8",
@@ -116,6 +121,7 @@ def healthz():
 
 
 app.mount("/files", StaticFiles(directory=str(DATA)), name="files")
+app.mount("/m", StaticFiles(directory=str(BASE / "mobile"), html=True), name="mobile")   # мобильная программа (PWA)
 
 
 # ---------- хранилище ----------
@@ -1631,13 +1637,29 @@ class AutoReq(BaseModel):
     seo: bool = True
     shots: int = Field(1, ge=1, le=shots.MAX_SHOTS)  # планов на сцену; 1 — как в версии 4
     maps: bool = True           # карты и схемы боя
+    approve: bool = False       # останавливаться, пока человек не утвердит сценарий и кадры
+
+
+def approval_fp(p: dict, what: str) -> str:
+    """Отпечаток того, что утвердил человек: после правки текста или кадра утверждать надо заново."""
+    s = p["script"]
+    if what == "script":
+        data = [s.get("title"), s.get("hook"), [sc["narration"] for sc in s["scenes"]]]
+    else:
+        d = DATA / p["id"] / "images"
+        data = [[k, quality.stamp(d / f"{k}.png")] for k in drawn_keys(p)]
+    return hashlib.sha256(json.dumps(data, ensure_ascii=False).encode()).hexdigest()[:16]
+
+
+def approved(p: dict, what: str) -> bool:
+    return bool(p.get("script")) and (p.get("approved") or {}).get(what) == approval_fp(p, what)
 
 
 async def run_autopilot(pid: str, o: AutoReq):
     """Проводит проект через все этапы, пропуская уже готовые. Останавливается на первой ошибке
     и перед тратой денег сверх бюджета. Veo не запускает — клипы дорогие, это решение вручную."""
-    def step(msg, state="running"):
-        mutate(pid, lambda p: p.update(autopilot={"state": state, "msg": msg, "t": time.time()}))
+    def step(msg, state="running", need=""):     # need — чего ждём от человека: по нему программа на телефоне показывает кнопку
+        mutate(pid, lambda p: p.update(autopilot={"state": state, "msg": msg, "need": need, "t": time.time()}))
         log(pid, f"Автопилот: {msg}")
 
     def failed(stage):
@@ -1687,8 +1709,10 @@ async def run_autopilot(pid: str, o: AutoReq):
                 if not bad or k == 2 or not fix_facts(pid):
                     break
             if bad:
-                return step(f"ждёт вас: факты в сценах {bad[:12]} не подтвердились источниками", "waiting")
+                return step(f"ждёт вас: факты в сценах {bad[:12]} не подтвердились источниками", "waiting", "facts")
         p = load(pid)
+        if o.approve and not approved(p, "script"):
+            return step("ждёт вас: прочитайте и утвердите сценарий", "waiting", "script")
         d = DATA / pid
         missing = missing_images(p)
         if missing:
@@ -1696,9 +1720,9 @@ async def run_autopilot(pid: str, o: AutoReq):
             spent = sum(c["usd"] for c in load(pid).get("costs", []))
             if cost and not o.paid:
                 set_status(pid, "images", "waiting", f"нужно {len(missing)} кадров ≈ ${cost:.2f}")
-                return step(f"ждёт вас: {len(missing)} кадров стоят ≈ ${cost:.2f} — разрешите траты", "waiting")
+                return step(f"ждёт вас: {len(missing)} кадров стоят ≈ ${cost:.2f} — разрешите траты", "waiting", "money")
             if cost and spent + cost > o.max_usd:
-                return step(f"ждёт вас: кадры ≈ ${cost:.2f}, а бюджет ${o.max_usd:.2f} (уже потрачено ${spent:.2f})", "waiting")
+                return step(f"ждёт вас: кадры ≈ ${cost:.2f}, а бюджет ${o.max_usd:.2f} (уже потрачено ${spent:.2f})", "waiting", "money")
             step(f"рисую {len(missing)} кадров")
             await run_images(pid)
             p = load(pid)
@@ -1724,9 +1748,11 @@ async def run_autopilot(pid: str, o: AutoReq):
             st = frames_state(p)
             bad = quality.bad_keys(st)
             if bad:
-                return step(f"ждёт вас: посмотрите кадры {', '.join(bad[:12])} — в них осталась ошибка", "waiting")
+                return step(f"ждёт вас: посмотрите кадры {', '.join(bad[:12])} — в них осталась ошибка", "waiting", "frames")
             if len(st) < len(drawn_keys(p)):
                 return step("остановлен: проверены не все кадры, запустите ещё раз", "error")
+        if o.approve and not approved(load(pid), "images"):
+            return step("ждёт вас: посмотрите и утвердите кадры", "waiting", "images")
         step("озвучка: " + ", ".join(o.langs))
         await run_voice(pid, o.langs)
         if failed("voice"):
@@ -1901,6 +1927,8 @@ def get_project(pid: str):
     p["fact_gate"] = FACT_GATE
     p["pack"] = {x: pack.pairs(s, (p.get("covers") or {}).get(x)) for x, s in (p.get("seo") or {}).items()}
     p["frames"] = frames_state(p) if p.get("script") else {}
+    p["image_v"] = {n: int((d / "images" / n).stat().st_mtime) for n in p["images"]}
+    p["approval"] = {w: approved(p, w) for w in ("script", "images")}
     p["frame_check"] = bool(llm.providers_for("frames"))
     p["maps"] = {}
     for f in sorted((d / "maps").glob("[0-9][0-9][0-9]_*.mp4"), key=lambda f: f.stat().st_mtime) if (d / "maps").exists() else []:
@@ -2719,8 +2747,60 @@ def autopilot(pid: str, req: AutoReq, bg: BackgroundTasks):
     check_langs(req.langs)
     if any(i == pid for i, _ in ACTIVE):
         raise HTTPException(409, "В проекте уже идёт работа")
-    mutate(pid, lambda p: p.update(autopilot={"state": "running", "msg": "запуск", "t": time.time()}))
+    mutate(pid, lambda p: p.update(autopilot={"state": "running", "msg": "запуск", "t": time.time()}, auto=req.model_dump()))
     launch(bg, pid, "", run_autopilot, req, key="autopilot")
+    return {"ok": True}
+
+
+# ---------- мобильная программа ----------
+class ApproveReq(BaseModel):
+    what: Literal["script", "images"]
+
+
+@app.post("/api/projects/{pid}/approve")
+def approve(pid: str, req: ApproveReq):
+    """Человек прочитал сценарий или посмотрел кадры и согласен. Действует, пока они не изменятся."""
+    if any(i == pid for i, _ in ACTIVE):
+        raise HTTPException(409, "В проекте идёт работа — дождитесь окончания")
+
+    def f(p):
+        if not p.get("script"):
+            raise HTTPException(400, "Нет сценария")
+        if req.what == "images" and not drawn_keys(p):
+            raise HTTPException(400, "Кадров ещё нет")
+        p.setdefault("approved", {})[req.what] = approval_fp(p, req.what)
+    mutate(pid, f)
+    log(pid, "Утверждено: " + ("сценарий" if req.what == "script" else "кадры"))
+    return {"ok": True}
+
+
+@app.get("/api/projects/{pid}/preview/{name}")
+def image_preview(pid: str, name: str):
+    """Лёгкая копия кадра для телефона: JPEG 800 px вместо PNG в несколько мегабайт."""
+    if not re.fullmatch(r"\d{3}(_\d+)?\.png", name) or not (src := pdir(pid) / "images" / name).exists():
+        raise HTTPException(404, "Нет такого кадра")
+    return FileResponse(mobile.preview(src, pdir(pid) / "previews"), media_type="image/jpeg",
+                        headers={"Cache-Control": "private, max-age=2592000"})
+
+
+class LoginReq(BaseModel):
+    user: str = Field(max_length=200)
+    password: str = Field(max_length=500)
+
+
+@app.post("/api/mobile/login")
+async def mobile_login(req: LoginReq, request: Request, response: Response):
+    if ADMIN_PASS and not MOBILE.check(req.user, req.password):
+        await asyncio.sleep(1)      # подбор пароля становится медленным
+        raise HTTPException(401, "Неверное имя или пароль")
+    https = "https" in (request.url.scheme, request.headers.get("x-forwarded-proto", ""))
+    response.set_cookie(mobile.COOKIE, MOBILE.issue(), max_age=mobile.LIFETIME, httponly=True, samesite="strict", secure=https)
+    return {"ok": True}
+
+
+@app.post("/api/mobile/logout")
+def mobile_logout(response: Response):
+    response.delete_cookie(mobile.COOKIE)
     return {"ok": True}
 
 
