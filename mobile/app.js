@@ -127,6 +127,8 @@ function vNow() {
     const go = (t, s) => `<button data-do="tab" data-v="${t}">${s}</button>`;
     buttons = {script: go("script", "Читать сценарий"), facts: go("script", "Открыть факты"), images: go("frames", "Смотреть кадры"), frames: go("frames", "Смотреть кадры")}[a.need] || start(a.need == "money" ? "Разрешить траты" : "Продолжить работу");
     if (["facts", "frames"].includes(a.need)) buttons += `<button class="quiet" data-do="resume">Продолжить работу</button>`;
+  } else if (a.retry_at) {
+    title = "Сбой, продолжу сам"; note = cap(a.msg); buttons = start("Продолжить сейчас") + `<button class="quiet" data-do="stop">Остановить</button>`;
   } else if (a.state == "error" || STAGES.some(([k]) => S[k].state == "error")) {
     const bad = STAGES.find(([k]) => S[k].state == "error");
     cls = "bad"; title = "Работа остановилась"; note = bad ? `${bad[1]}: ${S[bad[0]].msg}` : cap(a.msg); buttons = start("Запустить снова");

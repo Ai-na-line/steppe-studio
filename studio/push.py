@@ -130,7 +130,7 @@ def autopilot_note(p: dict) -> tuple[str, str, str] | None:
         return p["name"], "Нужно ваше решение: " + text, f"{base}/{TABS.get(a.get('need'), 'now')}"
     if a.get("state") == "done":
         return p["name"], "Видео готово. Можно смотреть.", base + "/video"
-    if a.get("state") == "error":
+    if a.get("state") == "error" and not a.get("retry_at"):     # назначена новая попытка — телефон не тревожим
         return p["name"], "Работа остановилась: " + msg.removeprefix("остановлен: ").removeprefix("ошибка: "), base + "/now"
     return None
 
