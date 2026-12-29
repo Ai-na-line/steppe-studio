@@ -33,7 +33,7 @@ from studio import cite, cover, cut, facts, feed, helpers, llm, maps, mobile, mo
 from studio import inbox as mail
 from studio.llm import GEMINI_KEY, post_retry
 
-VERSION = "5.15.0"
+VERSION = "5.15.2"
 BASE = Path(__file__).parent
 ROOT_DATA = Path(os.getenv("DATA_DIR", BASE / "data"))
 DATA = ROOT_DATA / "projects"
@@ -1880,8 +1880,9 @@ async def run_autopilot(pid: str, o: AutoReq):
         if o.maps and not any(sc.get("map") for sc in load(pid)["script"]["scenes"]):
             step("карты и схемы боя")
             await run_maps(pid)
-            if failed("script"):
-                return step("остановлен на картах", "error")
+            if failed("script"):        # карты — украшение: ролик соберётся и без них
+                set_status(pid, "script", "done", "карты не получились, продолжаю без них")
+                log(pid, "Автопилот: карты не получились, продолжаю без них. Добавить можно кнопкой «Придумать карты и вставки»")
         if FACT_GATE:
             for k in range(3):
                 step("сверяю факты с источниками" + (f", круг {k + 1}" if k else ""))
