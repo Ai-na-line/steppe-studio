@@ -248,9 +248,37 @@ def test_full_pipeline(studio):
 
     p = c.get(f"/api/projects/{pid}").json()
     assert p["spent_usd"] > 0.3  # 7 кадров по $0.05 + вызовы моделей
-    assert c.get("/healthz").json()["version"] == "5.14.0"
+    assert c.get("/healthz").json()["version"] == "5.15.0"
     cfg = c.get("/api/config").json()
     assert cfg["keys"]["claude"] and cfg["labels"]["script"].startswith("Claude")
+
+
+def test_import_script(studio, monkeypatch):
+    app, c, tmp = studio
+    monkeypatch.setattr(app, "FACT_GATE", False)
+    pid = c.post("/api/projects", json={"name": "Импорт", "query": "chess"}).json()["id"]
+    url = f"/api/projects/{pid}/script/import"
+    assert c.post(url, json={"script": {"scenes": []}}).status_code == 400
+    s = fake_script(4)
+    for sc in s["scenes"]:
+        sc["narration_ru"], sc["narration_kk"] = f"Моя реплика {sc['n']}", f"Менің сөзім {sc['n']}"
+    r = c.post(url, json={"script": s}).json()
+    assert r["scenes"] == 4 and r["translations"] == {"ru": 4, "kk": 4}
+    p = c.get(f"/api/projects/{pid}").json()
+    assert p["status"]["script"]["state"] == p["status"]["summary"]["state"] == "done"
+    assert "narration_ru" not in p["script"]["scenes"][0]
+
+    async def no_model(*a, **k):
+        raise AssertionError("модель не должна вызываться")
+    monkeypatch.setattr(app.llm, "ask_json", no_model)
+    c.post(f"/api/projects/{pid}/voice", json={"langs": ["ru", "kk"]})
+    p = c.get(f"/api/projects/{pid}").json()
+    assert p["status"]["voice"]["state"] == "done", p["status"]["voice"]
+    assert p["narration"]["ru"][2] == "Моя реплика 3" and p["narration"]["kk"][0] == "Менің сөзім 1"
+    c.post(f"/api/projects/{pid}/autopilot", json={"minutes": 2, "langs": ["ru"], "paid": False, "maps": False})
+    assert "разрешите" in c.get(f"/api/projects/{pid}").json()["autopilot"]["msg"]
+    assert c.post(url, json={"script": fake_script(2)}).status_code == 200
+    assert len(c.get(f"/api/projects/{pid}").json()["script_draft"]["scenes"]) == 4
 
 
 def test_autopilot_and_budget(studio):

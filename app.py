@@ -18,6 +18,7 @@ import threading
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Literal
 
@@ -29,9 +30,10 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from studio import cite, cover, cut, facts, feed, helpers, llm, maps, mobile, motion, pack, publish, push, quality, shorts, shots, smart, score
+from studio import inbox as mail
 from studio.llm import GEMINI_KEY, post_retry
 
-VERSION = "5.14.0"
+VERSION = "5.15.0"
 BASE = Path(__file__).parent
 ROOT_DATA = Path(os.getenv("DATA_DIR", BASE / "data"))
 DATA = ROOT_DATA / "projects"
@@ -76,6 +78,9 @@ VOICES = {
     "es": ("Español", "es-ES-AlvaroNeural"),
     "hu": ("Magyar", "hu-HU-TamasNeural"),
 }
+
+# Адрес службы, которая ждёт от студии знак «я жив» и пишет вам, если его нет (например healthchecks.io)
+HEARTBEAT_URL = os.getenv("HEARTBEAT_URL", "").strip()
 
 STAGES = ["search", "summary", "script", "images", "scenes", "voice", "montage"]
 
@@ -222,6 +227,20 @@ def notify(note: tuple[str, str, str] | None, tag: str):
         threading.Thread(target=PUSH.send, args=(*note, tag), daemon=True).start()
 
 
+RETRY_MIN = (1, 5, 20, 60, 180)     # через сколько минут автопилот пробует снова после сбоя
+
+
+def plan_retry(p: dict, minutes: float | None = None):
+    """После сбоя назначает следующую попытку. Попытки кончились — остаётся ошибка, и телефон об этом скажет."""
+    n = p.get("auto_tries", 0)
+    if not p.get("auto") or n >= len(RETRY_MIN):
+        return
+    m = RETRY_MIN[n] if minutes is None else minutes
+    p["auto_tries"] = n + 1
+    p["autopilot"].update(retry_at=time.time() + m * 60, msg=p["autopilot"]["msg"] +
+                          (f". Продолжу сам через {m} мин" if m else ". Сейчас продолжу сам"))
+
+
 def _recover_after_restart():
     """После перезапуска контейнера фоновые задачи потеряны: этапы, застрявшие в «работает»,
     честно помечаем ошибкой, чтобы их можно было запустить снова."""
@@ -229,13 +248,16 @@ def _recover_after_restart():
         try:
             p = json.loads(f.read_text("utf-8"))
             changed = False
+            auto = (p.get("autopilot") or {}).get("state") == "running"
+            again = bool(p.get("auto") if auto else p.get("job"))
             for st, s in p.get("status", {}).items():
                 if s.get("state") == "running":
-                    p["status"][st] = {"state": "error", "msg": "прервано перезапуском — запустите снова",
-                                       "t": time.time()}
+                    p["status"][st] = {"state": "error", "msg": "прервано перезапуском — " +
+                                       ("скоро продолжу" if again else "запустите снова"), "t": time.time()}
                     changed = True
-            if (p.get("autopilot") or {}).get("state") == "running":
+            if auto:
                 p["autopilot"].update(state="error", msg="прервано перезапуском")
+                plan_retry(p, 0)
                 changed = True
                 notify(push.autopilot_note(p), p["id"])
             if changed:
@@ -252,7 +274,11 @@ ACTIVE: set[tuple[str, str]] = set()
 LONG_JOB = 60       # секунд: о более коротких этапах, запущенных вручную, телефон не уведомляем
 
 
-def launch(bg: BackgroundTasks, pid: str, stage: str, fn, *args, msg="в очереди", key: str | None = None):
+TASKS: set[asyncio.Task] = set()
+RESUME = ("voice", "montage")       # ручные этапы, которые после перезапуска продолжаются сами: бесплатные
+
+
+def launch(bg: BackgroundTasks | None, pid: str, stage: str, fn, *args, msg="в очереди", key: str | None = None):
     key = key or stage
     if (pid, "autopilot") in ACTIVE and key != "autopilot":
         raise HTTPException(409, "Идёт автопилот — дождитесь его или остановите")
@@ -262,6 +288,11 @@ def launch(bg: BackgroundTasks, pid: str, stage: str, fn, *args, msg="в оче�
     if stage:
         set_status(pid, stage, "running", msg)
 
+    keep = key in RESUME and fn in (run_voice, run_montage)
+    if keep:
+        def f(p):
+            p["job"] = {"stage": key, "args": list(args), "n": (p.get("job") or {}).get("n", 0) + 1}
+        mutate(pid, f)
     began = time.monotonic()
 
     async def runner():
@@ -271,6 +302,11 @@ def launch(bg: BackgroundTasks, pid: str, stage: str, fn, *args, msg="в оче�
             else:
                 await asyncio.to_thread(fn, pid, *args)
         finally:
+            if keep:
+                try:
+                    mutate(pid, lambda p: p.pop("job", None))
+                except Exception:       # проект удалили
+                    pass
             ACTIVE.discard((pid, key))
             if key == "autopilot":
                 STOP.discard(pid)
@@ -280,7 +316,98 @@ def launch(bg: BackgroundTasks, pid: str, stage: str, fn, *args, msg="в оче�
                     notify(push.autopilot_note(p) if key == "autopilot" else push.stage_note(p, stage), pid)
                 except Exception:       # проект удалили, пока шла работа
                     pass
-    bg.add_task(runner)
+    if bg:
+        bg.add_task(runner)
+    else:
+        t = asyncio.get_running_loop().create_task(runner())
+        TASKS.add(t)
+        t.add_done_callback(TASKS.discard)
+
+
+async def resume_work():
+    """Продолжает то, что остановил сбой или перезапуск. Готовые этапы и кадры автопилот пропускает."""
+    for f in DATA.glob("*/project.json"):
+        pid = f.parent.name
+        try:
+            p = load(pid)
+            if any(i == pid for i, _ in ACTIVE):
+                continue
+            a, job = p.get("autopilot") or {}, p.get("job")
+            if a.get("state") == "error" and 0 < a.get("retry_at", 0) <= time.time():
+                mutate(pid, lambda p: p.update(autopilot={"state": "running", "msg": "продолжаю", "t": time.time()}))
+                launch(None, pid, "", run_autopilot, AutoReq(**p["auto"]), key="autopilot")
+            elif job and job["n"] > 3:      # падает на одном и том же месте: больше не мучаем сервер
+                mutate(pid, lambda p: p.pop("job", None))
+                set_status(pid, job["stage"], "error", "прервано перезапуском три раза — запустите снова")
+            elif job:
+                fn = {"voice": run_voice, "montage": run_montage}[job["stage"]]
+                launch(None, pid, job["stage"], fn, *job["args"], msg="продолжаю после перезапуска")
+        except Exception as e:
+            print(f"resume {pid}: {e}", flush=True)
+
+
+async def take_scripts():
+    """Сценарии от Claude: новый файл — новый проект и сразу автопилот без платных шагов, с утверждением на телефоне."""
+    box = ROOT_DATA / ".script_inbox.json"
+    known = json.loads(box.read_text("utf-8")) if box.exists() else {}
+    for name, sha, s, why in await mail.fresh({k: v["sha"] for k, v in known.items()}):
+        old = known.get(name) or {}
+        pid = old.get("pid", "")
+        if pid and any(i == pid for i, _ in ACTIVE):
+            continue                    # проект занят: заберём в следующий раз
+        made = False
+        if s is not None:
+            try:
+                smart.normalize_script(json.loads(json.dumps(s)))
+                if not pid or not (DATA / pid / "project.json").exists():
+                    title = str(s.get("title_ru") or s.get("title") or name[:-5])
+                    pid = create_project(NewProject(name=title[:120], query=str(s.get("title") or title)[:200]))["id"]
+                    made = True
+                langs = ["en", *put_script(pid, s)["translations"]]
+            except Exception as e:
+                why = str(e)
+        known[name] = {"sha": sha, "pid": pid, "why": why}
+        _write(box, known)
+        if why:
+            print(f"сценарий {name} не принят: {why}", flush=True)
+            notify(("Сценарий не принят", f"{name}: {why}", "/m/"), "inbox")
+        elif made:
+            auto = AutoReq(langs=langs, paid=False, approve=True).model_dump()
+            mutate(pid, lambda p: p.update(auto=auto, auto_tries=0, autopilot={"state": "running", "msg": "запуск", "t": time.time()}))
+            launch(None, pid, "", run_autopilot, AutoReq(**auto), key="autopilot")
+
+
+async def watchdog():
+    """Дежурный: раз в 20 секунд продолжает прерванное, раз в 5 минут проверяет почту и подаёт знак «я жив»."""
+    n = 0
+    while True:
+        await asyncio.sleep(20)
+        await resume_work()
+        if n % 15 == 0:
+            try:
+                if mail.on():
+                    await take_scripts()
+            except Exception as e:
+                print(f"почта сценариев: {e}", flush=True)
+            try:
+                if HEARTBEAT_URL:
+                    async with httpx.AsyncClient(timeout=15) as c:
+                        await c.get(HEARTBEAT_URL)
+            except Exception as e:
+                print(f"сигнал «я жив» не ушёл: {type(e).__name__}", flush=True)
+        n += 1
+
+
+@app.on_event("startup")
+async def start_watchdog():
+    t = asyncio.create_task(watchdog())
+    TASKS.add(t)
+
+
+@app.on_event("shutdown")
+async def stop_watchdog():
+    for t in list(TASKS):
+        t.cancel()
 
 
 # ---------- внешние API: картинки и видео ----------
@@ -439,10 +566,27 @@ async def hermes_image(prompt: str, timeout: int = 900) -> bytes:
         INBOX.pop(token, None)
 
 
+DREW: ContextVar[str] = ContextVar("drew", default=IMAGE_PROVIDER)      # кто нарисовал последний кадр
+
+
 async def make_image(prompt: str, ref_png: bytes | None = None) -> bytes:
+    """Кадр. Платный Gemini не ответил — рисует Hermes по подписке. Наоборот нельзя: это трата денег без спроса."""
+    DREW.set(IMAGE_PROVIDER)
     if IMAGE_PROVIDER == "hermes":
         return await hermes_image(prompt)
-    return await nano_banana(prompt, ref_png)
+    try:
+        return await nano_banana(prompt, ref_png)
+    except Exception:
+        if not HERMES_API_KEY:
+            raise
+        png = await hermes_image(prompt)
+        DREW.set("hermes")
+        return png
+
+
+def add_image_cost(pid: str, kind: str, note: str = ""):
+    who = DREW.get()
+    add_cost(pid, kind, who, "hermes" if who == "hermes" else IMAGE_MODEL, 0 if who == "hermes" else IMAGE_PRICE_USD, note)
 
 
 def yt_ok(r: httpx.Response):
@@ -947,8 +1091,7 @@ async def run_images(pid: str, only: str | None = None, force: bool = False, not
             (imgdir / f"{key}.png").write_bytes(png)
             fpv = smart.image_fp(s, sh)
             mutate(pid, lambda p: p["assets"]["images"].__setitem__(shots.asset_key(key), fpv))
-            add_cost(pid, "кадр", IMAGE_PROVIDER, IMAGE_MODEL if IMAGE_PROVIDER != "hermes" else "hermes",
-                     IMAGE_PRICE_USD, f"план {key}")
+            add_image_cost(pid, "кадр", f"план {key}")
             log(pid, f"Кадр {key} готов")
         have = sum(1 for sh in plan if (imgdir / f"{sh['key']}.png").exists())
         left = len(set(stale_keys(load(pid))) - skip)
@@ -1084,7 +1227,7 @@ async def run_thumb(pid: str):
         out = pdir(pid) / "output"
         out.mkdir(exist_ok=True)
         (out / "thumbnail.png").write_bytes(png)
-        add_cost(pid, "превью", IMAGE_PROVIDER, IMAGE_MODEL, IMAGE_PRICE_USD)
+        add_image_cost(pid, "превью")
         set_status(pid, "montage", "done", "превью готово")
         log(pid, "Фон обложки готов")
         for lang, c in (load(pid).get("covers") or {}).items():      # надписи прежние, фон новый
@@ -1689,7 +1832,13 @@ async def run_autopilot(pid: str, o: AutoReq):
     """Проводит проект через все этапы, пропуская уже готовые. Останавливается на первой ошибке
     и перед тратой денег сверх бюджета. Veo не запускает — клипы дорогие, это решение вручную."""
     def put(msg, state, need=""):
-        mutate(pid, lambda p: p.update(autopilot={"state": state, "msg": msg, "need": need, "t": time.time()}))
+        def f(p):
+            p["autopilot"] = {"state": state, "msg": msg, "need": need, "t": time.time()}
+            if state == "error":
+                plan_retry(p)
+            elif state != "running":
+                p["auto_tries"] = 0
+        mutate(pid, f)
         log(pid, f"Автопилот: {msg}")
 
     def step(msg, state="running", need=""):     # need — чего ждём от человека: по нему программа на телефоне показывает кнопку
@@ -1702,7 +1851,7 @@ async def run_autopilot(pid: str, o: AutoReq):
 
     try:
         p = load(pid)
-        if not p.get("video"):
+        if not p.get("video") and not p.get("script"):
             step("ищу образец на YouTube")
             if not p.get("search_results"):
                 await run_search(pid)
@@ -1713,7 +1862,7 @@ async def run_autopilot(pid: str, o: AutoReq):
                 return step("остановлен: подходящих видео не найдено", "error")
             mutate(pid, lambda p: p.update(video={"url": best["url"], "title": best["title"]}))
             set_status(pid, "search", "done", f"автовыбор: {best['title'][:50]}")
-        if not load(pid).get("summary"):
+        if not load(pid).get("summary") and not load(pid).get("script"):
             step("сводка видео")
             await run_summary(pid)
             if failed("summary"):
@@ -2068,6 +2217,44 @@ def edit_script(pid: str, req: ScriptEdit):
     mutate(pid, f)
     log(pid, "Сценарий отредактирован вручную (изменённые кадры и реплики будут переделаны)")
     return {"ok": True, "warnings": s["warnings"]}
+
+
+def put_script(pid: str, script: dict) -> dict:
+    """Готовый сценарий. Переводы из полей narration_<язык> попадают в кэш переводов,
+    поэтому озвучка берёт именно их и не тратит вызовы модели."""
+    load(pid)
+    if any(i == pid for i, _ in ACTIVE):
+        raise HTTPException(409, "В проекте идёт работа — дождитесь окончания")
+    try:
+        s = smart.normalize_script(script)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    cache = smart.take_translations(s, [l for l in VOICES if l != "en"])
+
+    def f(p):
+        if p.get("script"):
+            p["script_draft"] = p["script"]
+        p["script"] = s
+        if p.get("review"):
+            p["review"]["stale"] = True
+        for lang, lines in cache.items():
+            p.setdefault("tcache", {}).setdefault(lang, {}).update(lines)
+        for st in ("search", "summary"):
+            if p["status"][st]["state"] != "done":
+                p["status"][st] = {"state": "done", "msg": "не нужно: сценарий из файла", "t": time.time()}
+        p["status"]["script"] = {"state": "done", "msg": f"{len(s['scenes'])} сцен из файла", "t": time.time()}
+        if p["status"]["images"]["state"] in ("todo", "done"):
+            p["status"]["images"] = {"state": "waiting", "msg": "Сгенерируйте кадры", "t": time.time()}
+    mutate(pid, f)
+    langs = {lang: len(lines) for lang, lines in cache.items()}
+    log(pid, f"Сценарий импортирован: {len(s['scenes'])} сцен" +
+        (", переводы: " + ", ".join(langs) if langs else ""))
+    return {"ok": True, "scenes": len(s["scenes"]), "translations": langs, "warnings": s["warnings"]}
+
+
+@app.post("/api/projects/{pid}/script/import")
+def import_script(pid: str, req: ScriptEdit):
+    return put_script(pid, req.script)
 
 
 @app.post("/api/projects/{pid}/clips/{n}")
@@ -2803,7 +2990,7 @@ def autopilot(pid: str, req: AutoReq, bg: BackgroundTasks):
     check_langs(req.langs)
     if any(i == pid for i, _ in ACTIVE):
         raise HTTPException(409, "В проекте уже идёт работа")
-    mutate(pid, lambda p: p.update(autopilot={"state": "running", "msg": "запуск", "t": time.time()}, auto=req.model_dump()))
+    mutate(pid, lambda p: p.update(autopilot={"state": "running", "msg": "запуск", "t": time.time()}, auto=req.model_dump(), auto_tries=0))
     launch(bg, pid, "", run_autopilot, req, key="autopilot")
     return {"ok": True}
 
@@ -2813,7 +3000,10 @@ def stop_autopilot(pid: str):
     """Рисование и проверка кадров прерываются на текущем кадре, остальные этапы доходят до конца."""
     load(pid)
     if (pid, "autopilot") not in ACTIVE:
-        raise HTTPException(409, "Команда сейчас не работает")
+        if not (load(pid).get("autopilot") or {}).get("retry_at"):
+            raise HTTPException(409, "Команда сейчас не работает")
+        mutate(pid, lambda p: p.update(autopilot={"state": "stopped", "msg": "остановлено вами", "t": time.time()}))
+        return {"ok": True}
     STOP.add(pid)
     if (pid, "autopilot") not in ACTIVE:    # закончил в этот самый миг: просьба не должна остаться на следующий запуск
         STOP.discard(pid)

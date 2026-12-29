@@ -148,7 +148,11 @@ def test_autopilot_tells_the_phone(studio, service, monkeypatch):
 
     n = len(service.got)                            # перезапуск посреди работы
     app.mutate(pid, lambda p: p.update(autopilot={"state": "running", "msg": "x"}))
-    app._recover_after_restart()
+    app._recover_after_restart()                    # студия продолжит сама: молчим
+    time.sleep(.3)
+    assert len(service.got) == n and app.load(pid)["autopilot"]["retry_at"]
+    app.mutate(pid, lambda p: p.update(autopilot={"state": "running", "msg": "x"}, auto_tries=9))
+    app._recover_after_restart()                    # попытки кончились: говорим
     assert wait(lambda: len(service.got) > n) and "прервано перезапуском" in phone.read(service.got[-1][1])["body"]
     assert c.request("DELETE", "/api/mobile/push", json={"endpoint": URL}).status_code == 200 and not app.PUSH._load()
 

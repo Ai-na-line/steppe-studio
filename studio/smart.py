@@ -242,6 +242,18 @@ def fp(*parts) -> str:
     return hashlib.sha1("\x1f".join(str(p) for p in parts).encode()).hexdigest()[:12]
 
 
+def take_translations(script: dict, langs: list[str]) -> dict[str, dict[str, str]]:
+    """Вынимает из сцен поля narration_<язык> и собирает кэш переводов: отпечаток английской
+    реплики → перевод. Из сцен поля убираются, чтобы после правки не остался старый перевод."""
+    out: dict[str, dict[str, str]] = {}
+    for sc in script["scenes"]:
+        for lang in langs:
+            t = sc.pop(f"narration_{lang}", None)
+            if isinstance(t, str) and t.strip():
+                out.setdefault(lang, {})[fp(sc["narration"])] = t.strip()
+    return out
+
+
 def image_fp(script: dict, sc: dict) -> str:
     return fp(script.get("style_bible", ""), sc.get("image_prompt", ""))
 
