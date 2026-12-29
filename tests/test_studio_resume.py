@@ -137,3 +137,19 @@ def test_hermes_replaces_gemini_for_free(studio, monkeypatch):  # noqa: F811
         app.add_image_cost("p", "кадр")
     asyncio.run(go())
     assert seen[0][2] == "hermes" and seen[0][4] == 0
+
+
+def test_bare_list_and_maps_do_not_stop(studio, monkeypatch):  # noqa: F811
+    from studio import llm, maps
+    assert llm.unwrap(maps.MAP_SCHEMA, []) == {"maps": []}
+    assert llm.unwrap(maps.MAP_SCHEMA, [{"maps": []}]) == {"maps": []}
+    app, c, tmp = studio
+    monkeypatch.setattr(app, "FACT_GATE", False)
+    pid = film(c)
+
+    async def broken(pid, force=False):
+        app.set_status(pid, "script", "error", "$: ожидался object")
+    monkeypatch.setattr(app, "run_maps", broken)
+    c.post(f"/api/projects/{pid}/autopilot", json={**BODY, "maps": True})
+    p = c.get(f"/api/projects/{pid}").json()
+    assert p["autopilot"]["state"] == "done" and p["outputs"], p["autopilot"]

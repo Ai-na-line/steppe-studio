@@ -107,6 +107,17 @@ def parse_json(text: str):
         raise
 
 
+def unwrap(schema: dict, data):
+    """Gemini иногда отдаёт список без обёртки: [...] вместо {"maps": [...]}, или объект внутри списка."""
+    if schema.get("type") != "object" or not isinstance(data, list):
+        return data
+    need = schema.get("required") or list(schema.get("properties", {}))
+    if len(data) == 1 and isinstance(data[0], dict) and all(k in data[0] for k in need):
+        return data[0]
+    lists = [k for k in need if schema["properties"][k].get("type") == "array"]
+    return {lists[0]: data} if len(need) == 1 and lists else data
+
+
 def check(schema: dict, data, path="$"):
     """Мини-проверка по JSON-схеме (type/required/items/enum). Бросает LLMError с путём."""
     typ = schema.get("type")
@@ -234,7 +245,7 @@ async def gemini_json(parts: list, schema: dict | None) -> tuple[dict, dict]:
     text, meta = await gemini_raw(parts)
     try:
         data = parse_json(text)
-        return (check(schema, data) if schema else data), meta
+        return (check(schema, unwrap(schema, data)) if schema else data), meta
     except (json.JSONDecodeError, LLMError) as e:
         fix = parts + [{"text": f"\n\nТвой прошлый ответ не прошёл проверку ({e}). "
                                 "Верни исправленный JSON строго по описанной структуре."}]
@@ -242,7 +253,7 @@ async def gemini_json(parts: list, schema: dict | None) -> tuple[dict, dict]:
         meta["usd"] += meta2["usd"]
         meta["tokens"] += meta2["tokens"]
         data = parse_json(text)
-        return (check(schema, data) if schema else data), meta
+        return (check(schema, unwrap(schema, data)) if schema else data), meta
 
 
 # ---------- общий вход ----------
