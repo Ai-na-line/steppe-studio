@@ -60,7 +60,40 @@ services:
           nocopy: true
           subpath: cache/images
 
+  # Доступ с телефона отовсюду (README, «Доступ отовсюду»). Пока TS_AUTHKEY не вписан, контейнер спит.
+  # В частную сеть Tailscale попадает только студия: остального сервера и его папок этот контейнер не видит.
+  tailscale:
+    image: tailscale/tailscale:v1.104.7
+    restart: unless-stopped
+    cpu_shares: 256
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      - TS_AUTHKEY=${TS_AUTHKEY:-}
+      - TS_HOSTNAME=${TS_HOSTNAME:-steppe-studio}
+      - TS_AUTH_ONCE=true             # ключ нужен один раз, дальше вход хранится в томе
+      - TS_USERSPACE=true
+      - TS_STATE_DIR=/var/lib/tailscale
+      - TS_SERVE_CONFIG=/tmp/serve/serve.json
+    volumes:
+      - tailscale_state:/var/lib/tailscale
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        if [ -z "$$TS_AUTHKEY" ] && [ ! -s /var/lib/tailscale/tailscaled.state ]; then
+          echo "TS_AUTHKEY не задан: доступ отовсюду выключен"
+          exec sleep infinity
+        fi
+        mkdir -p /tmp/serve
+        cat > /tmp/serve/serve.json <<'JSON'
+        {"TCP": {"443": {"HTTPS": true}},
+         "Web": {"$${TS_CERT_DOMAIN}:443": {"Handlers": {"/": {"Proxy": "http://steppe-studio:8080"}}}}}
+        JSON
+        exec /usr/local/bin/containerboot
+
 volumes:
   steppe_data:
+  tailscale_state:
   hermes_data:
     external: true
