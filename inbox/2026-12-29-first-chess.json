@@ -1,0 +1,585 @@
+{
+ "title": "The Oldest Chess Pieces Were Found in Samarkand, Not India",
+ "title_ru": "Древнейшие шахматы нашли не в Индии, а в Самарканде",
+ "title_kk": "Ең көне шахмат Үндістаннан емес, Самарқаннан табылды",
+ "description": "In 1977 an archaeologist in the ruins of old Samarkand uncovered seven tiny ivory figures, widely regarded as the oldest known chess pieces. This is the story of how the game first appeared: an Indian army on a board, a Persian royal riddle, the Turkic khaganate that opened the road, the chess master of Baghdad with a Turkic prince in his family, the camels and leopards of Mongolian shatar, and Timur's giant board. The film says openly what is legend, what is disputed and what nobody knows.",
+ "tags": [
+  "history of chess",
+  "origin of chess",
+  "who invented chess",
+  "oldest chess pieces",
+  "Afrasiab",
+  "Samarkand",
+  "chaturanga",
+  "shatranj",
+  "Sogdians",
+  "Silk Road",
+  "Turkic Khaganate",
+  "Khosrow",
+  "al-Suli",
+  "Tamerlane chess",
+  "shatar",
+  "Great Steppe",
+  "Central Asia history",
+  "Kazakhstan history",
+  "documentary"
+ ],
+ "hook": "Samarkand, 1977. In the ruins of a dead city, an archaeologist brushes the dust from a tiny ivory horseman. He has just found an army.",
+ "style_bible": "Cinematic historical documentary, photorealistic, 35mm film look with fine grain, 16:9. Palette: loess ochre, warm ivory, deep turquoise, muted crimson. Low warm sun or single lamp light, haze and dust, shallow depth of field in close-ups. Clothing, armour and architecture accurate to the place and century of each scene. IMPORTANT: every game board before Europe is a plain one-colour 8x8 grid, never checkered. Ivory pieces are small, worn, cream coloured, carved in the round. Natural faces, no modern objects in historical scenes, no text, letters, logos or watermarks in frame.",
+ "fact_check": [
+  "Датировка фигурок Афрасиаба: публикации дают VI–VIII вв. Монету из слоя датируют то 712, то 761 годом. Поэтому в сценарии только диапазон.",
+  "Состав набора описан по-разному: одни называют царя, визиря, колесницу, слона, двух всадников и пешего воина, другие говорят о двух пеших. Перед генерацией кадра 2 сверить с фото музея.",
+  "Есть спорные более ранние находки: Дальверзинтепа (II в.) и Бутринт (465 г.). Большинство историков не считает их шахматами, поэтому сказано «признаёт большинство».",
+  "Строка Баны: сами переводчики пишут в сноске, что слова о «четырёх членах» могут значить и другое (игра слов). Не говорить «доказано».",
+  "Везаришн-и чатранг: это легенда. В переводе Тарапора камни названы алмазами, в других изданиях изумрудами. В ролике сказано «драгоценные камни».",
+  "Письмо Никифора известно в поздней передаче. Britannica 1911 допускает, что шахматные слова вставили позже. Добавить это плашкой в сцене 36 или в описание.",
+  "Шах мат: перевод «царь беспомощен» принимает большинство, но версия «царь умер» тоже распространена.",
+  "Ас-Сули: тюркское происхождение рода и победа над аль-Маварди взяты из справочных статей. Желательно сверить с Encyclopaedia Iranica.",
+  "Рассказ о рождении Шахруха проверен по пересказам Ибн Арабшаха, сам текст Сандерса (1936, с. 47) не открыт.",
+  "Прямых свидетельств, что древние тюрки играли в шахматы, нет. В сцене 28 это сказано вслух, не убирать.",
+  "Казахский текст перед озвучкой должен прочитать носитель языка."
+ ],
+ "scenes": [
+  {
+   "n": 1,
+   "chapter": "The Find",
+   "narration": "Samarkand, 1977. In the ruins of a dead city, an archaeologist brushes the dust from a tiny ivory horseman. He has just found an army.",
+   "image_prompt": "Extreme close-up of an archaeologist's hands brushing pale dust off a thumb-sized worn ivory horseman half buried in loess soil, late 1970s excavation, low golden sun",
+   "motion_prompt": "Brush sweeps once, dust drifts away, slow push in on the ivory rider.",
+   "narration_ru": "Самарканд, 1977 год. В руинах мёртвого города археолог сметает пыль с крошечного всадника из слоновой кости. Он только что нашёл целую армию.",
+   "narration_kk": "Самарқан, 1977 жыл. Өлі қаланың қирандысында археолог піл сүйегінен жасалған кішкентай салт аттының шаңын сүртеді. Ол тұтас бір әскер тапты.",
+   "source": "Ю. Буряков, раскоп Афрасиаб, 1977"
+  },
+  {
+   "n": 2,
+   "chapter": "The Find",
+   "narration": "Seven little figures. Riders, an elephant, a chariot, foot soldiers. Together they are the oldest chess pieces most historians accept.",
+   "image_prompt": "Seven small worn ivory figurines standing in a row on dark felt: two horsemen, an elephant with rider, a chariot, a vizier, two foot soldiers, soft museum light, macro",
+   "motion_prompt": "Slow lateral slide along the row, shallow focus shifting from piece to piece.",
+   "narration_ru": "Семь маленьких фигурок. Всадники, слон, колесница, пехота. Это древнейшие шахматные фигуры, которые признаёт большинство историков.",
+   "narration_kk": "Жеті кішкентай мүсін. Салт аттылар, піл, арба, жаяу әскер. Бұл – тарихшылардың көбі мойындаған ең көне шахмат фигуралары.",
+   "source": "ChessBase, 2026; Музей Самарканда"
+  },
+  {
+   "n": 3,
+   "chapter": "The Find",
+   "narration": "But here is the problem. Chess is supposed to come from India. And India has never given us a set this old.",
+   "image_prompt": "Aerial view over the Hindu Kush at dawn, India's green plains on one side, dry golden Central Asia on the other, haze between",
+   "motion_prompt": "Slow high flight over the ridge from green plain toward the dry steppe.",
+   "narration_ru": "Но вот загадка. Родиной шахмат считают Индию. А в Индии такого древнего набора так и не нашли.",
+   "narration_kk": "Бірақ бір жұмбақ бар. Шахматтың отаны – Үндістан деп саналады. Ал Үндістаннан мұндай көне жинақ әлі табылған жоқ.",
+   "source": "Метрополитен-музей: ранних фигур в Индии не найдено"
+  },
+  {
+   "n": 4,
+   "chapter": "The Find",
+   "narration": "So why did the first chess army turn up here, beside the great steppe? And who carried it across the mountains?",
+   "image_prompt": "A lone camel caravan at the edge of a vast steppe, snowy mountains behind, tiny figures against an enormous sky, last light",
+   "motion_prompt": "Caravan walks slowly left to right, camera rises to reveal the endless steppe.",
+   "narration_ru": "Почему же первая шахматная армия нашлась здесь, на краю Великой степи? И кто перенёс её через горы?",
+   "narration_kk": "Неліктен алғашқы шахмат әскері дәл осы жерден, Ұлы дала шетінен табылды? Оны таудан кім алып өтті?",
+   "source": ""
+  },
+  {
+   "n": 5,
+   "chapter": "The Find",
+   "narration": "The ruins are called Afrasiab. This was old Samarkand, a city of merchants, until the Mongol army destroyed it in 1220.",
+   "image_prompt": "Wide view of the eroded clay mounds of Afrasiab at sunset, broken mudbrick walls, dry grass, distant hills, empty and silent",
+   "motion_prompt": "Slow drone glide low over the mounds, long shadows moving.",
+   "narration_ru": "Эти руины называются Афрасиаб. Это старый Самарканд, город купцов. Монгольское войско разрушило его в 1220 году.",
+   "narration_kk": "Бұл қиранды Афрасиаб деп аталады. Бұл – ескі Самарқан, көпестер қаласы. Оны 1220 жылы моңғол әскері қиратты.",
+   "source": "ChessBase, 2026"
+  },
+  {
+   "n": 6,
+   "chapter": "The Find",
+   "narration": "A coin in the same layer helps to date the pieces. Published estimates run from the sixth to the eighth century.",
+   "image_prompt": "Macro of a corroded early medieval bronze coin with a square hole lying in a trench wall beside a fragment of ivory, layered soil visible",
+   "motion_prompt": "Rack focus from coin to ivory fragment, dust floating in the light.",
+   "narration_ru": "Датировать фигурки помогает монета из того же слоя. Оценки учёных расходятся: от шестого до восьмого века.",
+   "narration_kk": "Фигуралардың жасын сол қабаттан табылған тиын анықтауға көмектеседі. Ғалымдардың бағасы әртүрлі: алтыншы ғасырдан сегізінші ғасырға дейін.",
+   "source": "ChessBase: монета 712 г.; другие публикации: 761 г."
+  },
+  {
+   "n": 7,
+   "chapter": "The Find",
+   "narration": "Their surfaces are worn smooth. Somebody held these pieces, again and again. To learn what they were playing, we must go to India.",
+   "image_prompt": "A seventh century Sogdian merchant's hand with a ring lifting a small ivory elephant from a plain board by oil lamp light",
+   "motion_prompt": "Hand lifts the elephant and turns it, lamp flame flickers.",
+   "narration_ru": "Их поверхность стёрта. Кто-то брал эти фигурки в руки снова и снова. Чтобы понять, во что он играл, отправимся в Индию.",
+   "narration_kk": "Олардың беті тозған. Біреу бұл фигураларды қолына қайта-қайта алған. Не ойнағанын білу үшін Үндістанға барайық.",
+   "source": "ChessBase: следы частого использования"
+  },
+  {
+   "n": 8,
+   "chapter": "An Army on a Board",
+   "narration": "Northern India, early seventh century. King Harsha rules a great realm, and his court poet Bana is writing the story of his life.",
+   "image_prompt": "Early seventh century North Indian palace courtyard, king on a low throne under a white parasol, a poet with palm-leaf manuscript seated before him, carved pillars, warm morning light",
+   "motion_prompt": "Slow push toward the poet, parasol sways gently.",
+   "narration_ru": "Северная Индия, начало седьмого века. Царь Харша правит огромной страной, а придворный поэт Бана пишет историю его жизни.",
+   "narration_kk": "Солтүстік Үндістан, жетінші ғасырдың басы. Харша патша үлкен елді билейді, ал сарай ақыны Бана оның өмірбаянын жазып отыр.",
+   "source": "Бана, «Харшачарита»; Харша правил ок. 606–647"
+  },
+  {
+   "n": 9,
+   "chapter": "An Army on a Board",
+   "narration": "To praise the peace of this kingdom, Bana makes a joke. Under Harsha, he says, only bees still quarrel.",
+   "image_prompt": "Bees circling a pink lotus in a palace pond, blurred figures of courtiers strolling peacefully behind",
+   "motion_prompt": "Bees hover and land, ripples spread, gentle drift to the right.",
+   "narration_ru": "Чтобы похвалить мир в стране, Бана шутит: при Харше ссорятся одни только пчёлы.",
+   "narration_kk": "Елдегі тыныштықты мақтау үшін Бана әзілдейді: Харшаның тұсында тек аралар ғана ұрысады екен.",
+   "source": "Бана, пер. Кауэлла и Томаса, 1897, с. 65 (пересказ)"
+  },
+  {
+   "n": 10,
+   "chapter": "An Army on a Board",
+   "narration": "And then: \"only chessboards teach the positions of the four 'members'.\" One line of flattery, and one of the earliest traces of the game.",
+   "image_prompt": "Close-up of a palm-leaf manuscript with fine incised script beside a plain uncheckered eight by eight board drawn on cloth, stylus resting, lamp glow",
+   "motion_prompt": "Slow tilt from the manuscript down to the plain board.",
+   "narration_ru": "И дальше: «лишь шахматные доски учат расположению четырёх „членов“». Строчка лести, и в ней один из самых ранних следов игры.",
+   "narration_kk": "Әрі қарай: «төрт „мүшенің“ орнын тек шахмат тақталары үйретеді». Бір жол мадақ, әрі ойынның ең ерте іздерінің бірі.",
+   "source": "ЦИТАТА: Bana, Harsa-carita, tr. Cowell & Thomas, 1897, p. 65. RU и KK: перевод наш"
+  },
+  {
+   "n": 11,
+   "chapter": "An Army on a Board",
+   "narration": "The four members are the four limbs of an Indian army. Foot soldiers. Horsemen. Elephants. Chariots. In Sanskrit, chaturanga.",
+   "image_prompt": "Ancient Indian army drawn up on a dusty plain in four clear blocks: infantry with round shields, cavalry, armoured war elephants, two-wheeled chariots, high angle",
+   "motion_prompt": "Camera rises to reveal all four blocks, dust and banners moving.",
+   "narration_ru": "Четыре члена — это четыре части индийского войска. Пехота. Конница. Слоны. Колесницы. На санскрите — чатуранга.",
+   "narration_kk": "Төрт мүше – үнді әскерінің төрт бөлігі. Жаяу әскер. Атты әскер. Пілдер. Арбалар. Санскритше – чатуранга.",
+   "source": "Значение слова: примечание Кауэлла и Томаса, с. 65"
+  },
+  {
+   "n": 12,
+   "chapter": "An Army on a Board",
+   "narration": "Now look at your own board. Pawns are the infantry. Knights, the cavalry. Bishops were once elephants. And rooks were chariots.",
+   "image_prompt": "Modern wooden chess pieces in a line on a table, each casting a long shadow shaped like an ancient soldier, horseman, elephant and chariot",
+   "motion_prompt": "Shadows slowly lengthen as the light moves, slow push in.",
+   "narration_ru": "А теперь посмотрите на свою доску. Пешки — пехота. Кони — конница. Слоны так и остались слонами. А ладьи были колесницами.",
+   "narration_kk": "Енді өз тақтаңызға қараңыз. Сарбаз – жаяу әскер. Ат – атты әскер. Піл сол піл күйінде қалды. Ал тура бұрын арба болған.",
+   "source": "Iranica, Chess"
+  },
+  {
+   "n": 13,
+   "chapter": "An Army on a Board",
+   "narration": "The board was older than the game. Indians called it ashtapada, eight by eight, and the squares were all one colour.",
+   "image_prompt": "Top-down view of a plain one-colour eight by eight grid stitched on ochre cloth on a stone floor, a few simple carved pieces on it, no checker pattern",
+   "motion_prompt": "Overhead camera slowly rotates, a hand places one piece.",
+   "narration_ru": "Доска старше самой игры. Индийцы звали её аштапада: восемь на восемь, и все клетки одного цвета.",
+   "narration_kk": "Тақта ойынның өзінен де көне. Үндістер оны аштапада деп атаған: сегізге сегіз, барлық шаршысы бір түсті.",
+   "source": "Chaturanga: доска аштапада"
+  },
+  {
+   "n": 14,
+   "chapter": "An Army on a Board",
+   "narration": "We do not know its inventor. The famous tale of a sage who asked for grains of wheat was written down centuries later.",
+   "image_prompt": "Old Indian sage in plain white cloth beside a plain grid board, single grains of wheat on the first squares growing into a heap that fills the hall",
+   "motion_prompt": "Grain pours and the heap grows, camera pulls back.",
+   "narration_ru": "Имени изобретателя мы не знаем. Знаменитую историю о мудреце и пшеничных зёрнах записали на века позже.",
+   "narration_kk": "Оны кім ойлап тапқанын білмейміз. Бидай дәнін сұраған данышпан туралы әйгілі аңыз ғасырлар өткен соң жазылған.",
+   "source": "Легенда; самые ранние записи — мусульманского времени"
+  },
+  {
+   "n": 15,
+   "chapter": "An Army on a Board",
+   "narration": "What we can say is this. By about the year six hundred, India had a war you could fold up and carry in a bag.",
+   "image_prompt": "A traveller's hands rolling up a cloth game board and dropping small carved pieces into a leather saddlebag, busy caravan yard behind",
+   "motion_prompt": "Hands roll the cloth and close the bag, camera follows it onto a camel.",
+   "narration_ru": "Но одно сказать можно. Примерно к шестисотому году в Индии была война, которую можно свернуть и унести в сумке.",
+   "narration_kk": "Бірақ бір нәрсе анық. Шамамен алты жүзінші жылға қарай Үндістанда бүктеп, қоржынға салып кететін соғыс болған.",
+   "source": "Датировка около 600 г. — распространённая оценка"
+  },
+  {
+   "n": 16,
+   "chapter": "The Riddle",
+   "narration": "Next stop, Persia. Here the first story about the game reads like a challenge between two superpowers.",
+   "image_prompt": "The vast brick arch of the Sasanian palace at Ctesiphon at golden hour, an Indian embassy with elephants approaching, tiny people for scale",
+   "motion_prompt": "Slow crane up the great arch as the embassy walks in.",
+   "narration_ru": "Следующая остановка — Персия. Здесь первый рассказ об игре похож на вызов одной великой державы другой.",
+   "narration_kk": "Келесі аялдама – Парсы елі. Мұндағы ойын туралы алғашқы әңгіме екі алып державаның бәсекесіне ұқсайды.",
+   "source": "Везаришн-и чатранг, пехлевийский текст"
+  },
+  {
+   "n": 17,
+   "chapter": "The Riddle",
+   "narration": "An Indian king sends a gift to Khosrow, the shah of Iran. Thirty two pieces cut from precious stones. And no instructions.",
+   "image_prompt": "Open lacquered chest in a Sasanian throne hall, sixteen deep green and sixteen red gemstone game pieces glowing on silk, courtiers leaning in",
+   "motion_prompt": "Lid opens, light spills across the stones, slow push in.",
+   "narration_ru": "Индийский царь шлёт подарок Хосрову, шаху Ирана. Тридцать две фигуры из драгоценных камней. И никаких правил.",
+   "narration_kk": "Үнді патшасы Иран шахы Хосроуға сыйлық жібереді. Асыл тастан қашалған отыз екі фигура. Бірақ ережесі жоқ.",
+   "source": "Везаришн, §1–2. Переводы расходятся: изумруд или алмаз, и рубин"
+  },
+  {
+   "n": 18,
+   "chapter": "The Riddle",
+   "narration": "The message is simple. If your sages are truly wise, explain this game. If they cannot, pay us tribute.",
+   "image_prompt": "Indian envoy in white silk holding out a sealed scroll before the seated Sasanian shah with winged crown, tense silent court, hard side light",
+   "motion_prompt": "Envoy extends the scroll, courtiers turn their heads, slow dolly.",
+   "narration_ru": "Послание простое. Если ваши мудрецы и правда мудры, объясните игру. Не сможете — платите дань.",
+   "narration_kk": "Хаттың мәні қарапайым. Даналарың шынымен дана болса, ойынды түсіндіріңдер. Түсіндіре алмасаңдар, салық төлеңдер.",
+   "source": "Везаришн, §3 (пересказ)"
+  },
+  {
+   "n": 19,
+   "chapter": "The Riddle",
+   "narration": "One day passes. Then another. The wisest men of the empire stare at the stones, and nobody can explain them.",
+   "image_prompt": "Group of bearded Sasanian scholars in patterned robes bent over a plain grid board at night, scrolls everywhere, one lamp, worried faces",
+   "motion_prompt": "Lamp flickers, one scholar shakes his head, slow circle around the table.",
+   "narration_ru": "Проходит день. За ним другой. Мудрейшие люди империи смотрят на камни, и никто не может их объяснить.",
+   "narration_kk": "Бір күн өтеді. Тағы бір күн өтеді. Империяның ең дана адамдары тастарға қарап отыр, бірақ ешкім түсіндіре алмайды.",
+   "source": "Везаришн, §4"
+  },
+  {
+   "n": 20,
+   "chapter": "The Riddle",
+   "narration": "On the third day, the minister Wuzurgmihr stands up. He has seen the secret. These are not jewels. This is a battlefield.",
+   "image_prompt": "Middle-aged Sasanian minister rising among seated courtiers, one hand above a plain board with green and red pieces, eyes bright, shaft of light",
+   "motion_prompt": "He rises and his hand moves over the board, slow push to his face.",
+   "narration_ru": "На третий день встаёт министр Бузургмихр. Он разгадал секрет. Это не драгоценности. Это поле боя.",
+   "narration_kk": "Үшінші күні уәзір Бузургмихр орнынан тұрады. Ол сырын ашты. Бұл – асыл тастар емес. Бұл – ұрыс даласы.",
+   "source": "Везаришн, §5–9"
+  },
+  {
+   "n": 21,
+   "chapter": "The Riddle",
+   "narration": "The old Persian text says the Indian king \"made this game of chess like war.\" Then the minister beats the envoy, three games in a row.",
+   "image_prompt": "Minister and Indian envoy facing each other over the plain board, green and red gem pieces mid-game, reflections of marching armies in the polished stones",
+   "motion_prompt": "Minister moves a piece decisively, the envoy leans back.",
+   "narration_ru": "В старом персидском тексте сказано: индийский царь «сделал эту игру в шахматы подобной войне». И министр трижды подряд обыгрывает посла.",
+   "narration_kk": "Ескі парсы мәтінінде үнді патшасы «бұл шахмат ойынын соғысқа ұқсатып жасады» делінген. Сосын уәзір елшіні қатарынан үш рет ұтады.",
+   "source": "ЦИТАТА: Vijarishn i Chatrang, §9, tr. J. C. Tarapore, 1932 (avesta.org); победы — §11. RU и KK: перевод наш"
+  },
+  {
+   "n": 22,
+   "chapter": "The Riddle",
+   "narration": "It is a legend, told to flatter Persian pride. But Khosrow was real. And at that very time, he had a new ally in the north.",
+   "image_prompt": "Sasanian shah on a palace terrace looking north toward distant dust on the horizon, cloak in the wind, evening sky",
+   "motion_prompt": "Wind moves the cloak, camera pushes past his shoulder toward the dust.",
+   "narration_ru": "Это легенда, приятная персидской гордости. Но Хосров был настоящим. И как раз тогда у него появился союзник на севере.",
+   "narration_kk": "Бұл – парсы мақтанышына жағымды аңыз. Бірақ Хосроу шын болған адам. Дәл сол кезде оның солтүстікте жаңа одақтасы пайда болды.",
+   "source": "Хосров I правил 531–579"
+  },
+  {
+   "n": 23,
+   "chapter": "The Turkic Road",
+   "narration": "They came from the Altai. In one generation the Turks built a khaganate that reached from Mongolia to the edge of Persia.",
+   "image_prompt": "Sixth century Turkic cavalry riding down from the Altai mountains, long braids, belted caftans, lamellar armour, wolf-head banner, iron stirrups, morning mist",
+   "motion_prompt": "Riders pour toward camera through mist, banner whipping.",
+   "narration_ru": "Они пришли с Алтая. За одно поколение тюрки создали каганат от Монголии до границ Персии.",
+   "narration_kk": "Олар Алтайдан келді. Түріктер бір ұрпақтың көзі тірісінде Моңғолиядан Парсы шекарасына дейін жететін қағанат құрды.",
+   "source": "Первый Тюркский каганат, с 552 г."
+  },
+  {
+   "n": 24,
+   "chapter": "The Turkic Road",
+   "narration": "Around 560, the kagan's brother-ruler Istemi joined forces with Khosrow. Together they crushed the Hephthalites, who had held the lands between them.",
+   "image_prompt": "Two armies closing on a third across a dry Central Asian plain near Bukhara, Turkic horse archers on the left, Sasanian heavy cavalry on the right, high wide angle",
+   "motion_prompt": "Both wings close in like a pincer, dust rising, slow overhead drift.",
+   "narration_ru": "Около 560 года правитель западных тюрков Истеми объединился с Хосровом. Вместе они разгромили эфталитов, державших земли между ними.",
+   "narration_kk": "560 жылдар шамасында батыс түріктерінің билеушісі Істемі Хосроумен бірікті. Екеуі арадағы жерді ұстаған эфталиттерді талқандады.",
+   "source": "Битва при Гол-Заррию́не, ок. 560"
+  },
+  {
+   "n": 25,
+   "chapter": "The Turkic Road",
+   "narration": "The river Amu Darya became the border. Persia took the south. The north, with Samarkand, passed under the Turkic kagans.",
+   "image_prompt": "Relief map style landscape seen from great height, a wide silver river dividing green-gold land, two colours of light spreading on either bank, no labels",
+   "motion_prompt": "Slow flight along the river as warm light fills the northern bank.",
+   "narration_ru": "Границей стала река Амударья. Персия взяла юг. А север вместе с Самаркандом отошёл тюркским каганам.",
+   "narration_kk": "Амудария өзені шекараға айналды. Парсы оңтүстікті алды. Ал солтүстік Самарқанмен бірге түрік қағандарының қол астына өтті.",
+   "source": "Договор о границе по Амударье"
+  },
+  {
+   "n": 26,
+   "chapter": "The Turkic Road",
+   "narration": "So the road from India and Persia now ran straight into the Turkic world. And its busiest travellers were the Sogdians of Samarkand.",
+   "image_prompt": "Sogdian merchants in pointed caps and embroidered caftans leading Bactrian camels through the gates of early medieval Samarkand, crowded bazaar, silk bales",
+   "motion_prompt": "Camels sway through the gate, camera walks alongside.",
+   "narration_ru": "Так дорога из Индии и Персии вышла прямо в тюркский мир. А чаще всех по ней ходили согдийцы, купцы Самарканда.",
+   "narration_kk": "Осылайша Үндістан мен Парсыдан шыққан жол тура түркі әлеміне жалғасты. Ол жолмен ең көп жүрген – Самарқанның соғды көпестері.",
+   "source": "Согдийцы на Шёлковом пути"
+  },
+  {
+   "n": 27,
+   "chapter": "The Turkic Road",
+   "narration": "They sold silk, silver, horses and ideas. In a house in this city, somebody owned a tiny army carved from ivory.",
+   "image_prompt": "Interior of a rich Sogdian house with colourful wall paintings, low table with a plain board and seven small ivory figures, silver cup, evening light through a lattice",
+   "motion_prompt": "Slow push through the room to the board on the table.",
+   "narration_ru": "Они торговали шёлком, серебром, лошадьми и идеями. И в одном из домов этого города кто-то хранил крошечную армию из слоновой кости.",
+   "narration_kk": "Олар жібек, күміс, жылқы және идея сатты. Осы қаладағы бір үйде біреу піл сүйегінен қашалған кішкентай әскерді сақтады.",
+   "source": "Реконструкция: владелец набора неизвестен"
+  },
+  {
+   "n": 28,
+   "chapter": "The Turkic Road",
+   "narration": "Did the Turks play it too? No written source tells us so. We should be honest about that gap.",
+   "image_prompt": "Empty felt yurt interior at dusk, a plain cloth board laid out with no pieces, a saddle and bow beside it, open door showing the steppe",
+   "motion_prompt": "Curtain at the door moves in the wind, very slow push in.",
+   "narration_ru": "Играли ли в неё сами тюрки? Ни один письменный источник об этом не говорит. И в этом пробеле надо честно признаться.",
+   "narration_kk": "Түріктердің өздері ойнады ма? Бұл туралы бірде-бір жазба дерек жоқ. Бұл олқылықты ашық айтуымыз керек.",
+   "source": "Прямых источников нет — оговорка в кадре"
+  },
+  {
+   "n": 29,
+   "chapter": "The Turkic Road",
+   "narration": "But look at the riders in the Samarkand set. Armed men on horseback, the pride of this land. The Indian game had met horse country.",
+   "image_prompt": "Macro of the worn ivory horseman with sword and shield, dissolving double exposure with a real armoured rider galloping on the steppe behind",
+   "motion_prompt": "The ivory rider holds still while the real rider gallops behind it, slow orbit.",
+   "narration_ru": "Но посмотрите на всадников из самаркандского набора. Вооружённые люди на конях, гордость этой земли. Индийская игра пришла в край лошадей.",
+   "narration_kk": "Бірақ Самарқан жинағындағы салт аттыларға қараңызшы. Ат үстіндегі қарулы жігіттер – осы жердің мақтанышы. Үнді ойыны жылқылы елге келді.",
+   "source": "В наборе Афрасиаба два вооружённых всадника"
+  },
+  {
+   "n": 30,
+   "chapter": "The Turkic Road",
+   "narration": "And one day a descendant of a Turkic prince would become the greatest player alive. First, though, the game needed a new name.",
+   "image_prompt": "Silhouette of a young man in a turban seated at a plain board, long shadow behind him shaped like a mounted steppe warrior",
+   "motion_prompt": "Lamp light grows and the shadow of the rider sharpens.",
+   "narration_ru": "А однажды потомок тюркского князя станет сильнейшим игроком своего времени. Но сначала игра получит новое имя.",
+   "narration_kk": "Ал бір күні түркі ханзадасының ұрпағы өз заманының ең мықты ойыншысы болады. Бірақ алдымен ойын жаңа атқа ие болады.",
+   "source": ""
+  },
+  {
+   "n": 31,
+   "chapter": "The King Is Helpless",
+   "narration": "In the seventh century, Arab armies took Persia. By 712 they held Samarkand. The conquerors found the game, and they fell in love with it.",
+   "image_prompt": "Early eighth century Arab riders entering the gates of Samarkand, mudbrick towers, watching townspeople, banners, dust in low sun",
+   "motion_prompt": "Column rides through the gate toward camera, slow crane down.",
+   "narration_ru": "В седьмом веке арабские войска взяли Персию. В 712 году они были уже в Самарканде. Завоеватели нашли игру и полюбили её.",
+   "narration_kk": "Жетінші ғасырда араб әскерлері Парсыны алды. 712 жылы Самарқанға жетті. Жаулап алушылар бұл ойынды тауып, ұнатып қалды.",
+   "source": "Кутейба ибн Муслим, 712"
+  },
+  {
+   "n": 32,
+   "chapter": "The King Is Helpless",
+   "narration": "Chaturanga had become chatrang in Persian. In Arabic it turned into shatranj. And its last words were still spoken in Persian.",
+   "image_prompt": "Three hands from three cultures, Indian, Persian and Arab sleeves, passing the same small king piece from one to the next, dark background",
+   "motion_prompt": "The piece passes hand to hand, camera follows it.",
+   "narration_ru": "Чатуранга стала по-персидски чатрангом. По-арабски — шатранджем. Но последние слова партии так и звучали по-персидски.",
+   "narration_kk": "Чатуранга парсыша чатранг болды. Арабша шатранжға айналды. Бірақ партияның соңғы сөздері парсыша айтыла берді.",
+   "source": ""
+  },
+  {
+   "n": 33,
+   "chapter": "The King Is Helpless",
+   "narration": "Shah mat. The king is helpless. Not dead, as many people think, but trapped, with nowhere left to go.",
+   "image_prompt": "Carved king piece alone in the corner of a plain board, surrounded by enemy pieces, dramatic single light from above",
+   "motion_prompt": "Shadows of the enemy pieces close around the king, slow push in.",
+   "narration_ru": "Шах мат. Царь беспомощен. Не мёртв, как многие думают, а заперт: идти ему некуда.",
+   "narration_kk": "Шах мат. Патша дәрменсіз. Көпшілік ойлағандай өлген жоқ, қамалып қалды: барар жері жоқ.",
+   "source": "Персидское mat — «беспомощный»; версия «умер» — от арабского"
+  },
+  {
+   "n": 34,
+   "chapter": "The King Is Helpless",
+   "narration": "Hear it in Kazakh, shakhmat. In Russian, shakhmaty. In English, checkmate. The name of the game is a sentence about a trapped king.",
+   "image_prompt": "Kazakh grandfather and granddaughter playing chess in a warm room, tea bowls and a patterned felt rug, snow outside the window, faces lit by delight",
+   "motion_prompt": "Girl moves a piece and smiles, grandfather leans back, gentle handheld feel.",
+   "narration_ru": "Прислушайтесь: по-казахски «шахмат». По-русски «шахматы». По-английски checkmate. Имя игры — это фраза о пойманном царе.",
+   "narration_kk": "Құлақ салыңыз: қазақша «шахмат». Орысша «шахматы». Ағылшынша checkmate. Ойынның аты – қолға түскен патша туралы сөйлем.",
+   "source": "Этимология от shah mat"
+  },
+  {
+   "n": 35,
+   "chapter": "The King Is Helpless",
+   "narration": "Rulers even fought with it in letters. In 802, Emperor Nikephoros told caliph Harun al-Rashid he would pay no more tribute.",
+   "image_prompt": "Byzantine emperor in purple dictating a letter to a scribe, gold mosaic hall, a wax seal pressed into parchment",
+   "motion_prompt": "Seal presses down into hot wax, camera rises to the emperor's stern face.",
+   "narration_ru": "Правители воевали ею даже в письмах. В 802 году император Никифор объявил халифу Харуну ар-Рашиду, что дани больше не будет.",
+   "narration_kk": "Билеушілер онымен тіпті хат арқылы да соғысты. 802 жылы император Никифор халиф Һарун әр-Рашидке енді салық төлемейтінін айтты.",
+   "source": "Britannica 1911, «Chess»"
+  },
+  {
+   "n": 36,
+   "chapter": "The King Is Helpless",
+   "narration": "The empress before me, he wrote, \"looked upon you as a Rukh and herself as a mere Pawn.\" The answer was war.",
+   "image_prompt": "Caliph in black robes reading a letter in a candlelit Baghdad hall, a tall rook-like piece and a small pawn on the table in front of him, anger in his eyes",
+   "motion_prompt": "Hand crushes the letter, candle flames shake, slow push in.",
+   "narration_ru": "Прежняя императрица, писал он, «смотрела на вас как на ладью, а на себя как на простую пешку». Ответом была война.",
+   "narration_kk": "Менен бұрынғы императрица, деп жазды ол, «сізді тура, ал өзін жай ғана сарбаз деп білді». Жауабы соғыс болды.",
+   "source": "ЦИТАТА: Абу-ль-Фида, пер. Форбса, по Britannica 1911, т. 6, с. 102. Абу-ль-Фида писал через 500 лет, слова могли измениться. RU и KK: перевод наш"
+  },
+  {
+   "n": 37,
+   "chapter": "The King Is Helpless",
+   "narration": "A century later, a man named al-Suli sat down before the caliph of Baghdad. His ancestor was a Turkic prince from the Caspian shore.",
+   "image_prompt": "Tenth century Baghdad court, scholar in dark turban sitting opposite an ageing champion at a plain board, caliph watching from a cushioned dais, lanterns",
+   "motion_prompt": "Camera circles the two players slowly, lantern light shifting.",
+   "narration_ru": "Через сто лет перед халифом Багдада сел играть человек по имени ас-Сули. Его предком был тюркский князь с берегов Каспия.",
+   "narration_kk": "Жүз жылдан кейін Бағдат халифінің алдына әс-Сули есімді кісі ойнауға отырды. Оның арғы атасы Каспий жағасындағы түркі ханзадасы еді.",
+   "source": "ас-Сули, ок. 870/880–946; прадед Сул-тегин"
+  },
+  {
+   "n": 38,
+   "chapter": "The King Is Helpless",
+   "narration": "He crushed the court champion. Then he left the world a puzzle and boasted: \"There is no one on earth who has solved it.\"",
+   "image_prompt": "Close-up of al-Suli's hand setting only four pieces on an empty plain board, a faint proud smile above, ink and paper beside",
+   "motion_prompt": "Last piece is placed, hand withdraws, hold on the four pieces.",
+   "narration_ru": "Он разгромил придворного чемпиона. А потом оставил миру задачу и похвастался: «Нет на земле никого, кто её решил».",
+   "narration_kk": "Ол сарай чемпионын ойсырата жеңді. Сосын әлемге бір есеп қалдырып, мақтанды: «Жер бетінде оны шешкен ешкім жоқ».",
+   "source": "ЦИТАТА: ас-Сули, по H. J. R. Murray, A History of Chess, 1913, p. 314 (сокращена). RU и KK: перевод наш"
+  },
+  {
+   "n": 39,
+   "chapter": "The King Is Helpless",
+   "narration": "He was nearly right for a thousand years. A full solution came only in the 1980s, from grandmaster Yuri Averbakh.",
+   "image_prompt": "The same four-piece position on a 1980s wooden chessboard beside handwritten notes, desk lamp, an anonymous player's hands seen from behind",
+   "motion_prompt": "Hand makes one quiet move, desk lamp glows, slow pull back.",
+   "narration_ru": "Он оставался почти прав тысячу лет. Полное решение нашёл лишь в 1980-х гроссмейстер Юрий Авербах.",
+   "narration_kk": "Мың жыл бойы оныкі дұрысқа жуық болды. Толық шешімін тек 1980 жылдары гроссмейстер Юрий Авербах тапты.",
+   "source": "Задача «Алмаз ас-Сули»; решение Авербаха"
+  },
+  {
+   "n": 40,
+   "chapter": "Across the Steppe",
+   "narration": "Meanwhile the game was moving through the grass. The Mongols call it shatar, and they made its army their own.",
+   "image_prompt": "Mongolian herders playing shatar on a low painted table outside a white ger, green summer steppe, horses grazing, bright clear light",
+   "motion_prompt": "Wind ripples the grass, a player moves a piece, slow drift past the ger.",
+   "narration_ru": "Тем временем игра уходила в степь. Монголы зовут её шатар, и её армию они переделали под себя.",
+   "narration_kk": "Осы кезде ойын далаға тарап жатты. Моңғолдар оны шатар дейді, оның әскерін өздеріне бейімдеп алды.",
+   "source": "Шатар; время появления у монголов точно не известно"
+  },
+  {
+   "n": 41,
+   "chapter": "Across the Steppe",
+   "narration": "Their king is a lord. The bishop is a camel. The rook is a cart. And beside the lord stands not a queen, but a great cat.",
+   "image_prompt": "Row of hand-carved painted wooden Mongolian pieces: seated lord, snow leopard, two-humped camel, horse, ox cart wheel, small child figures, macro, soft daylight",
+   "motion_prompt": "Slow slide along the carved pieces, focus moving to the snow leopard.",
+   "narration_ru": "Король у них — нойон. Слон — верблюд. Ладья — телега. А рядом с нойоном стоит не королева, а большая дикая кошка.",
+   "narration_kk": "Оларда патша – ноян. Піл – түйе. Тура – арба. Ал ноянның жанында ханым емес, үлкен жабайы мысық тұрады.",
+   "source": "Шатар: нойон, бэрс, тэмээ, морь, тэрэг, хүү"
+  },
+  {
+   "n": 42,
+   "chapter": "Across the Steppe",
+   "narration": "In the Altai, where the Turks began, people still know the word shatra. It names a board game, and small ritual figures too.",
+   "image_prompt": "Small white figurines made of cheese and dough arranged in the grass of an Altai valley, blue mountains behind, morning smoke rising",
+   "motion_prompt": "Smoke drifts past the figures, very slow push in.",
+   "narration_ru": "На Алтае, откуда вышли тюрки, до сих пор знают слово «шатра». Так зовут настольную игру и маленькие обрядовые фигурки.",
+   "narration_kk": "Түріктер шыққан Алтайда «шатра» деген сөз әлі күнге дейін бар. Бұл – үстел ойынының да, шағын ғұрыптық мүсіндердің де аты.",
+   "source": "Д. Арзютов, «Шатра и jурт», 2016"
+  },
+  {
+   "n": 43,
+   "chapter": "Across the Steppe",
+   "narration": "And in the fourteenth century, Samarkand came back to chess. Its new master, Timur, found the ordinary board too small.",
+   "image_prompt": "Timur in a rich Timurid robe and fur-trimmed cap inside a grand garden pavilion tent, studying a large game board, blue-tiled Samarkand buildings beyond",
+   "motion_prompt": "Slow dolly toward Timur as he leans over the board.",
+   "narration_ru": "А в четырнадцатом веке Самарканд вернулся к шахматам. Его новому хозяину, Тимуру, обычная доска показалась мала.",
+   "narration_kk": "Ал он төртінші ғасырда Самарқан шахматқа қайта оралды. Оның жаңа қожасы Темірге кәдімгі тақта тар көрінді.",
+   "source": "Ибн Арабшах"
+  },
+  {
+   "n": 44,
+   "chapter": "Across the Steppe",
+   "narration": "He preferred great chess, with one hundred and ten squares. Camels, giraffes and siege engines marched beside the elephants.",
+   "image_prompt": "Large ten by eleven one-colour board seen from a low angle, carved camels, giraffes, elephants and siege towers like an army on the march, tent light",
+   "motion_prompt": "Low glide between the pieces as if through a marching army.",
+   "narration_ru": "Он предпочитал большие шахматы на сто десять клеток. Рядом со слонами там шли верблюды, жирафы и осадные машины.",
+   "narration_kk": "Ол жүз он шаршылы үлкен шахматты ұнатқан. Онда пілдермен қатар түйелер, керіктер және қамал бұзатын машиналар жүрген.",
+   "source": "Great chess, доска 10×11, фигуры: верблюд, жираф, даббаба"
+  },
+  {
+   "n": 45,
+   "chapter": "Across the Steppe",
+   "narration": "His historian says he was at the board when news came of a son. He named the boy after the move. Shah Rukh.",
+   "image_prompt": "Messenger kneeling at the entrance of a Timurid tent, Timur looking up from the board with a rook in his fingers, lantern light",
+   "motion_prompt": "Timur slowly raises his head, the rook still in his hand.",
+   "narration_ru": "Его историк пишет: Тимур сидел за доской, когда пришла весть о сыне. Он назвал мальчика в честь хода. Шахрух.",
+   "narration_kk": "Тарихшысының айтуынша, ұлының туғаны туралы хабар келгенде Темір тақта басында отырған. Баласын сол жүрістің атымен атады: Шахрух.",
+   "source": "Ибн Арабшах, пер. Сандерса, 1936, с. 47"
+  },
+  {
+   "n": 46,
+   "chapter": "Across the Steppe",
+   "narration": "King and rook. That child would grow up to rule an empire. But chess still had one piece to change, far in the west.",
+   "image_prompt": "A king piece and a rook piece side by side at a tent window, behind them the road running west into a red sunset",
+   "motion_prompt": "Slow push between the two pieces toward the road and the sunset.",
+   "narration_ru": "Царь и ладья. Этот ребёнок вырастет и будет править империей. А шахматам оставалось изменить одну фигуру, далеко на западе.",
+   "narration_kk": "Патша мен тура. Бұл бала өсіп, империя билейді. Ал шахматта өзгеретін бір фигура қалды – алыс батыста.",
+   "source": "Шахрух правил в 1405–1447"
+  },
+  {
+   "n": 47,
+   "chapter": "The Queen",
+   "narration": "Through Spain and Italy the game entered Europe. Around the year one thousand, in a Swiss abbey, a monk copied a Latin poem on chess.",
+   "image_prompt": "Benedictine monk writing by candle in a stone scriptorium around the year 1000, snow-covered Alps through a small arched window",
+   "motion_prompt": "Quill moves across parchment, snow falls outside, slow push in.",
+   "narration_ru": "Через Испанию и Италию игра вошла в Европу. Около тысячного года в швейцарском монастыре монах переписал латинскую поэму о шахматах.",
+   "narration_kk": "Ойын Испания мен Италия арқылы Еуропаға кірді. Мыңыншы жылдар шамасында Швейцариядағы ғибадатханада бір монах шахмат туралы латын поэмасын көшірді.",
+   "source": "Versus de scachis, Айнзидельн, ок. 1000"
+  },
+  {
+   "n": 48,
+   "chapter": "The Queen",
+   "narration": "It mentions squares of two colours. And beside the king, where a minister had stood for centuries, there is now a regina. A queen.",
+   "image_prompt": "Medieval ivory queen piece standing beside a king on an early two-colour board, red and white pieces, candlelight, stone wall",
+   "motion_prompt": "A vizier's shadow on the wall slowly becomes a crowned queen's shadow.",
+   "narration_ru": "В ней говорится о клетках двух цветов. А рядом с королём, где веками стоял министр, теперь regina. Королева.",
+   "narration_kk": "Онда екі түсті шаршылар айтылады. Ал патшаның жанында, ғасырлар бойы уәзір тұрған жерде, енді regina тұр. Ханым.",
+   "source": "Versus de scachis: первое упоминание ферзя-королевы и двухцветной доски"
+  },
+  {
+   "n": 49,
+   "chapter": "The Queen",
+   "narration": "At first she could creep only one square. Then, in the late fifteenth century, new rules set her free to cross the whole board.",
+   "image_prompt": "Renaissance Spanish court, a noblewoman's hand sweeping a queen piece diagonally across a black and white board, startled players around",
+   "motion_prompt": "Fast confident sweep of the queen across the board, camera follows.",
+   "narration_ru": "Сначала она могла пройти лишь одну клетку. А в конце пятнадцатого века новые правила позволили ей пересекать всю доску.",
+   "narration_kk": "Басында ол бір ғана шаршыға жүре алатын. Ал он бесінші ғасырдың соңында жаңа ереже оған бүкіл тақтаны кесіп өтуге жол ашты.",
+   "source": "Реформа правил, конец XV в."
+  },
+  {
+   "n": 50,
+   "chapter": "The Queen",
+   "narration": "In Russian and Kazakh the old order survived. The Russian ferz is still the Persian minister. The Kazakh word is uazir, the vizier.",
+   "image_prompt": "Split composition: a carved Persian minister piece on one side, a modern black queen piece on the other, same pose, same light",
+   "motion_prompt": "Slow slide from the old minister to the modern piece.",
+   "narration_ru": "А в русском и казахском старый порядок уцелел. Русский ферзь — это всё тот же персидский министр. По-казахски — уәзір, визирь.",
+   "narration_kk": "Ал орыс пен қазақ тілінде ескі тәртіп сақталды. Орысша «ферзь» – сол парсы уәзірі. Қазақша да солай: уәзір.",
+   "source": "farzin → ферзь; каз. уәзір"
+  },
+  {
+   "n": 51,
+   "chapter": "The Queen",
+   "narration": "So where did chess first appear? The idea, most likely, in India. The first story, in Persia. The first army you can touch, in Samarkand.",
+   "image_prompt": "Night view of Eurasia from high above, three warm lights glowing in northern India, Persia and Samarkand, a thin golden road joining them, no labels",
+   "motion_prompt": "The golden line draws itself from light to light, slow drift north.",
+   "narration_ru": "Так где же впервые появились шахматы? Идея — скорее всего, в Индии. Первый рассказ — в Персии. А первая армия, которую можно потрогать, — в Самарканде.",
+   "narration_kk": "Сонымен шахмат алғаш қайда пайда болды? Идеясы – Үндістанда болуы ықтимал. Алғашқы әңгімесі – Парсыда. Ал қолмен ұстауға болатын алғашқы әскері – Самарқанда.",
+   "source": "Вывод ролика"
+  },
+  {
+   "n": 52,
+   "chapter": "The Queen",
+   "narration": "No single genius gave it to us. It was carried by merchants, envoys, soldiers and riders, and every people changed it a little.",
+   "image_prompt": "Long caravan with merchants, envoys and steppe riders of different centuries walking together along a ridge at sunset, silhouettes",
+   "motion_prompt": "Silhouettes move along the ridge, sun sinks behind them.",
+   "narration_ru": "Её не подарил нам один гений. Её несли купцы, послы, воины и всадники, и каждый народ немного менял её.",
+   "narration_kk": "Оны бізге бір ғана данышпан сыйлаған жоқ. Оны көпестер, елшілер, жауынгерлер мен салт аттылар жеткізді, әр халық оны аздап өзгертті.",
+   "source": "Вывод ролика"
+  },
+  {
+   "n": 53,
+   "chapter": "The Queen",
+   "narration": "Next time you move a knight, remember that small ivory rider. He waited over twelve hundred years in the dust for his next move.",
+   "image_prompt": "The ivory horseman standing on a modern chessboard among wooden pieces, warm light, background softly out of focus",
+   "motion_prompt": "A hand reaches in and moves the rider one knight's move, slow push in.",
+   "narration_ru": "В следующий раз, когда пойдёте конём, вспомните того маленького всадника. Больше тысячи двухсот лет он ждал в пыли своего следующего хода.",
+   "narration_kk": "Келесі жолы атпен жүргенде сол кішкентай салт аттыны еске алыңыз. Ол шаң астында келесі жүрісін мың екі жүз жылдан астам күтті.",
+   "source": ""
+  },
+  {
+   "n": 54,
+   "chapter": "The Queen",
+   "narration": "The steppe has more stories buried like this one. Subscribe, and tell us: which piece should have stayed as it was?",
+   "image_prompt": "Wide starry night over the Great Steppe, one lit yurt, a rider approaching, faint mountains, calm",
+   "motion_prompt": "Stars drift slowly, the rider nears the light, long slow pull back.",
+   "narration_ru": "В степи зарыто ещё много таких историй. Подпишитесь и напишите: какую фигуру не стоило менять?",
+   "narration_kk": "Далада осындай көмулі әңгіме әлі көп. Жазылыңыз да, пікір қалдырыңыз: қай фигураны өзгертпеу керек еді?",
+   "source": ""
+  }
+ ],
+ "minutes": 9
+}
