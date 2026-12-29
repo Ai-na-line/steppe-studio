@@ -137,9 +137,15 @@ _cache: dict[str, dict | None] = {}
 
 async def _get(client: httpx.AsyncClient, url: str, **q):
     """По правилам Википедии: один запрос за раз, с паузой, 429 — ждём сколько просят."""
-    for _ in range(3):
+    for k in range(4):
         await asyncio.sleep(PAUSE)
-        r = await client.get(url, params=q or None)
+        try:
+            r = await client.get(url, params=q or None)
+        except httpx.TransportError as e:       # обрыв или молчание: одна статья не должна губить всю проверку
+            if k == 3:
+                raise RuntimeError(f"Википедия не отвечает ({type(e).__name__}), повторите проверку позже")
+            await asyncio.sleep(5 * (k + 1))
+            continue
         if r.status_code == 403:
             raise RuntimeError("Википедия не пускает программу без контакта. Впишите FACT_CONTACT (почта или адрес сайта) в настройки стека"
                                if not CONTACT else "Википедия отказала программе: " + r.text[:160])
