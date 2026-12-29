@@ -138,7 +138,15 @@
    "motion_prompt": "Slow tilt from the manuscript down to the plain board.",
    "narration_ru": "И дальше: «лишь шахматные доски учат расположению четырёх „членов“». Строчка лести, и в ней один из самых ранних следов игры.",
    "narration_kk": "Әрі қарай: «төрт „мүшенің“ орнын тек шахмат тақталары үйретеді». Бір жол мадақ, әрі ойынның ең ерте іздерінің бірі.",
-   "source": "ЦИТАТА: Bana, Harsa-carita, tr. Cowell & Thomas, 1897, p. 65. RU и KK: перевод наш"
+   "source": "ЦИТАТА: Bana, Harsa-carita, tr. Cowell & Thomas, 1897, p. 65. RU и KK: перевод наш",
+   "cite": {
+    "text": "only chessboards teach the positions of the four 'members'",
+    "author": "Bana",
+    "work": "Harsa-carita",
+    "place": "p. 65",
+    "translator": "E. B. Cowell, F. W. Thomas, 1897",
+    "url": "https://distantreader.org/stacks/trust/uc2/uc2_ark+=13960=t9x061b57.txt"
+   }
   },
   {
    "n": 11,
@@ -248,7 +256,15 @@
    "motion_prompt": "Minister moves a piece decisively, the envoy leans back.",
    "narration_ru": "В старом персидском тексте сказано: индийский царь «сделал эту игру в шахматы подобной войне». И министр трижды подряд обыгрывает посла.",
    "narration_kk": "Ескі парсы мәтінінде үнді патшасы «бұл шахмат ойынын соғысқа ұқсатып жасады» делінген. Сосын уәзір елшіні қатарынан үш рет ұтады.",
-   "source": "ЦИТАТА: Vijarishn i Chatrang, §9, tr. J. C. Tarapore, 1932 (avesta.org); победы — §11. RU и KK: перевод наш"
+   "source": "ЦИТАТА: Vijarishn i Chatrang, §9, tr. J. C. Tarapore, 1932 (avesta.org); победы — §11. RU и KK: перевод наш",
+   "cite": {
+    "text": "made this game of chess like war",
+    "author": "Anonymous",
+    "work": "Vijarishn i Chatrang",
+    "place": "9",
+    "translator": "J. C. Tarapore, 1932",
+    "url": "https://www.avesta.org/mp/chatrang.htm"
+   }
   },
   {
    "n": 22,
@@ -398,7 +414,15 @@
    "motion_prompt": "Hand crushes the letter, candle flames shake, slow push in.",
    "narration_ru": "Прежняя императрица, писал он, «смотрела на вас как на ладью, а на себя как на простую пешку». Ответом была война.",
    "narration_kk": "Менен бұрынғы императрица, деп жазды ол, «сізді тура, ал өзін жай ғана сарбаз деп білді». Жауабы соғыс болды.",
-   "source": "ЦИТАТА: Абу-ль-Фида, пер. Форбса, по Britannica 1911, т. 6, с. 102. Абу-ль-Фида писал через 500 лет, слова могли измениться. RU и KK: перевод наш"
+   "source": "ЦИТАТА: Абу-ль-Фида, пер. Форбса, по Britannica 1911, т. 6, с. 102. Абу-ль-Фида писал через 500 лет, слова могли измениться. RU и KK: перевод наш",
+   "cite": {
+    "text": "looked upon you as a Rukh and herself as a mere Pawn",
+    "author": "Nikephoros I, in Abu'l-Fida",
+    "work": "Annals (Encyclopaedia Britannica, 1911, Chess)",
+    "place": "vol. 6, p. 102",
+    "translator": "D. Forbes",
+    "url": "https://en.wikisource.org/wiki/Page:EB1911_-_Volume_06.djvu/115"
+   }
   },
   {
    "n": 37,
@@ -418,7 +442,15 @@
    "motion_prompt": "Last piece is placed, hand withdraws, hold on the four pieces.",
    "narration_ru": "Он разгромил придворного чемпиона. А потом оставил миру задачу и похвастался: «Нет на земле никого, кто её решил».",
    "narration_kk": "Ол сарай чемпионын ойсырата жеңді. Сосын әлемге бір есеп қалдырып, мақтанды: «Жер бетінде оны шешкен ешкім жоқ».",
-   "source": "ЦИТАТА: ас-Сули, по H. J. R. Murray, A History of Chess, 1913, p. 314 (сокращена). RU и KK: перевод наш"
+   "source": "ЦИТАТА: ас-Сули, по H. J. R. Murray, A History of Chess, 1913, p. 314 (сокращена). RU и KK: перевод наш",
+   "cite": {
+    "text": "There is no one on earth who has solved it",
+    "author": "al-Suli",
+    "work": "in H. J. R. Murray, A History of Chess, 1913",
+    "place": "p. 314",
+    "translator": "H. J. R. Murray",
+    "url": "https://www.chess.com/blog/introuble2/abu-bakr-bin-yahya-al-suli-and-his-diamond-mansuba"
+   }
   },
   {
    "n": 39,
