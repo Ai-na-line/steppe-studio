@@ -169,7 +169,7 @@ def studio(tmp_path, monkeypatch):
     async def fake_image(prompt, ref=None):
         return png_bytes()
 
-    async def fake_tts(text, voice, out, tries=3):
+    async def fake_tts(text, voice, out, tries=3, hints=None):
         dur = 5.5
         subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", f"sine=frequency=300:duration={dur:.2f}",
                         "-ar", "24000", str(out)], check=True)
@@ -248,7 +248,7 @@ def test_full_pipeline(studio):
 
     p = c.get(f"/api/projects/{pid}").json()
     assert p["spent_usd"] > 0.3  # 7 кадров по $0.05 + вызовы моделей
-    assert c.get("/healthz").json()["version"] == "5.15.3"
+    assert c.get("/healthz").json()["version"] == "5.16"
     cfg = c.get("/api/config").json()
     assert cfg["keys"]["claude"] and cfg["labels"]["script"].startswith("Claude")
 

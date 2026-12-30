@@ -118,6 +118,7 @@ def test_button_to_file(studio, monkeypatch):  # noqa: F811
         return [[.1, .9, text]]
     monkeypatch.setattr(app.llm, "ask_json", ask)
     monkeypatch.setattr(shorts, "speak", speak)
+    monkeypatch.setattr(app.narrator, "make", lambda text, out, *a: said.append(text) or out.write_bytes(b"x") and [[.1, .9, text]])
     monkeypatch.setattr(app, "ffprobe_dur", lambda p: 1.)
     monkeypatch.setattr(app.score, "make", lambda *a: None)
     monkeypatch.setattr(shorts, "render", lambda job, out: out.write_bytes(b"video") and out)

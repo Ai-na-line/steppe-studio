@@ -29,11 +29,12 @@ from fastapi.responses import FileResponse, HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from studio import voice as narrator
 from studio import cite, cover, cut, facts, feed, helpers, llm, maps, mobile, motion, pack, publish, push, quality, shorts, shots, smart, score
 from studio import inbox as mail
 from studio.llm import GEMINI_KEY, post_retry
 
-VERSION = "5.15.3"
+VERSION = "5.16"
 BASE = Path(__file__).parent
 ROOT_DATA = Path(os.getenv("DATA_DIR", BASE / "data"))
 DATA = ROOT_DATA / "projects"
@@ -78,6 +79,24 @@ VOICES = {
     "es": ("Español", "es-ES-AlvaroNeural"),
     "hu": ("Magyar", "hu-HU-TamasNeural"),
 }
+
+# Чем озвучен английский: george — диктор студии, microsoft — прежний голос edge-tts
+NARRATORS = {"george": "George, диктор степного ролика", "microsoft": "Microsoft, прежний голос"}
+
+
+def voice_of(p: dict, lang: str) -> str:
+    """Голос проекта. Старые проекты, уже озвученные прежним голосом, остаются с ним, пока человек не сменит."""
+    own = p.get("narrator") or ("microsoft" if (p.get("assets", {}).get("voice") or {}).get("en") else "george")
+    return narrator.KOKORO if lang == "en" and own == "george" else VOICES[lang][1]
+
+
+def voice_fp(p: dict, lang: str, text: str) -> str:
+    v = voice_of(p, lang)
+    if v != narrator.KOKORO:
+        return smart.fp(text, v, VOICE_RATE)
+    hints = narrator.extra(p.get("script"), text)
+    return smart.fp(text, v, json.dumps(hints, sort_keys=True, ensure_ascii=False) if hints else "")
+
 
 # Адрес службы, которая ждёт от студии знак «я жив» и пишет вам, если его нет (например healthchecks.io)
 HEARTBEAT_URL = os.getenv("HEARTBEAT_URL", "").strip()
@@ -256,8 +275,11 @@ def _recover_after_restart():
                                        ("скоро продолжу" if again else "запустите снова"), "t": time.time()}
                     changed = True
             if auto:
-                p["autopilot"].update(state="error", msg="прервано перезапуском")
-                plan_retry(p, 0)
+                if p["autopilot"].pop("stop", None):
+                    p["autopilot"].update(state="stopped", msg="остановлено вами")
+                else:
+                    p["autopilot"].update(state="error", msg="прервано перезапуском")
+                    plan_retry(p, 0)
                 changed = True
                 notify(push.autopilot_note(p), p["id"])
             if changed:
@@ -1317,11 +1339,14 @@ async def run_shorts(pid: str, lang: str):
                 f = work / f"{i:02d}.mp3"
                 for go in range(3):
                     try:
-                        marks = await shorts.speak(b["say"], VOICES[lang][1], f)
+                        if lang == "en" and voice_of(p, lang) == narrator.KOKORO:
+                            marks = await asyncio.to_thread(narrator.make, b["say"], f, narrator.extra(s, b["say"]), narrator.SPEED * 1.08, .25)
+                        else:
+                            marks = await shorts.speak(b["say"], VOICES[lang][1], f)
                         break
                     except Exception as e:
                         if go == 2:
-                            raise RuntimeError(f"edge-tts: {e}")
+                            raise RuntimeError(f"голос: {e}")
                         await asyncio.sleep(2 * (go + 1))
                 said.append((marks, ffprobe_dur(f)))
             beats = shorts.timeline(plan["beats"], said)
@@ -1384,7 +1409,10 @@ async def translate_lines(pid: str, lang: str, lines: list[str], stage: str = "v
     return [cache[smart.fp(ln)] for ln in lines]
 
 
-async def tts(text: str, voice: str, out: Path, tries: int = 3):
+async def tts(text: str, voice: str, out: Path, tries: int = 3, hints: dict | None = None):
+    if voice == narrator.KOKORO:        # на другой голос молча не переходим: весь ролик читает один диктор
+        await asyncio.to_thread(narrator.make, text, out, hints)
+        return
     for a in range(tries):
         try:
             await edge_tts.Communicate(text, voice, rate=VOICE_RATE).save(str(out))
@@ -1410,18 +1438,21 @@ async def run_voice(pid: str, langs: list):
             out = d / "audio" / lang
             out.mkdir(parents=True, exist_ok=True)
             rec = load(pid)["assets"]["voice"].get(lang, {})
-            voice = VOICES[lang][1]
+            if lang == "en" and not p.get("narrator"):
+                p["narrator"] = "george" if voice_of(p, lang) == narrator.KOKORO else "microsoft"
+                mutate(pid, lambda q: q.setdefault("narrator", p["narrator"]))
+            voice = voice_of(p, lang)
             todo = [(i, ln) for i, ln in enumerate(lines, 1)
-                    if rec.get(str(i)) != smart.fp(ln, voice, VOICE_RATE) or not (out / f"{i:03d}.mp3").exists()]
+                    if rec.get(str(i)) != voice_fp(p, lang, ln) or not (out / f"{i:03d}.mp3").exists()]
             sem = asyncio.Semaphore(4)
             done = [0]
 
             async def one(i, ln):
                 async with sem:
-                    await tts(ln, voice, out / f"{i:03d}.mp3")
+                    await tts(ln, voice, out / f"{i:03d}.mp3", **({"hints": narrator.extra(p["script"], ln)} if voice == narrator.KOKORO else {}))
                     done[0] += 1
                     set_status(pid, "voice", "running", f"Озвучка {VOICES[lang][0]}: {done[0]}/{len(todo)}")
-                    return i, smart.fp(ln, voice, VOICE_RATE)
+                    return i, voice_fp(p, lang, ln)
 
             res = await asyncio.gather(*(one(i, ln) for i, ln in todo))
             for extra in out.glob("*.mp3"):  # сцен стало меньше — лишняя озвучка не нужна
@@ -1469,13 +1500,12 @@ def voice_fresh(p: dict, lang: str) -> list[int]:
     rec = p.get("assets", {}).get("voice", {}).get(lang)
     if not rec:  # старый проект без отпечатков — не придираемся
         return []
-    voice = VOICES[lang][1]
     en = [s["narration"] for s in p["script"]["scenes"]]
     cache = p.get("tcache", {}).get(lang, {})
     bad = []
     for i, ln in enumerate(en, 1):
         cur = ln if lang == "en" else cache.get(smart.fp(ln))
-        if cur is None or rec.get(str(i)) != smart.fp(cur, voice, VOICE_RATE):
+        if cur is None or rec.get(str(i)) != voice_fp(p, lang, cur):
             bad.append(i)
     return bad
 
@@ -1534,6 +1564,8 @@ def run_montage(pid: str, langs: list):
             # кнопка подписки после первой трети, вопрос зрителям ближе к концу
             push = {} if not lk.cta or n < 4 else {round(n * .4): "sub", max(round(n * .4) + 1, round(n * .75)): "ask"}
             for i, sc in enumerate(scenes, 1):
+                if pid in STOP:         # человек нажал «Остановить»: не ждём конца всех языков
+                    raise RuntimeError("остановлено вами")
                 audio = d / "audio" / lang / f"{i:03d}.mp3"
                 if not audio.exists():
                     raise RuntimeError(f"нет озвучки {lang} для сцены {i}")
@@ -2028,7 +2060,7 @@ async def inbox(token: str, file: UploadFile = File(...)):
 
 @app.get("/api/config")
 def config():
-    return {"version": VERSION, "voices": {k: v[0] for k, v in VOICES.items()},
+    return {"version": VERSION, "voices": {k: v[0] for k, v in VOICES.items()}, "narrators": NARRATORS,
             "keys": {"youtube": bool(YT_KEY), "gemini": bool(GEMINI_KEY), "claude": llm.claude_ready()},
             "text": llm.describe(),
             "labels": {t: model_label(t) for t in ("summary", "script", "review", "translate", "seo")},
@@ -2092,7 +2124,7 @@ def create_project(req: NewProject):
     (DATA / pid / "clips").mkdir(parents=True)
     p = {"id": pid, "name": req.name.strip(), "query": req.query.strip(), "created": time.time(),
          "status": {s: {"state": "todo", "msg": ""} for s in STAGES}, "log": [],
-         "assets": {"images": {}, "voice": {}}}
+         "narrator": "george", "assets": {"images": {}, "voice": {}}}
     save(p)
     return p
 
@@ -2122,6 +2154,7 @@ def get_project(pid: str):
     p["stale_images"] = stale_images(p) if p.get("script") else []
     p["stale_shots"] = stale_keys(p) if p.get("script") else []
     p["look"] = LookReq(**(p.get("look") or {})).model_dump()
+    p["narrator"] = "george" if voice_of(p, "en") == narrator.KOKORO else "microsoft"
     p["fact_problems"] = facts.problems(p.get("script"), p.get("facts"))
     p["fact_gate"] = FACT_GATE
     p["pack"] = {x: pack.pairs(s, (p.get("covers") or {}).get(x)) for x, s in (p.get("seo") or {}).items()}
@@ -2324,7 +2357,7 @@ async def put_voice(pid: str, f: UploadFile, lang: str, n: int, ext: str) -> str
         raw.unlink(missing_ok=True)
         tmp.unlink(missing_ok=True)
     # отпечаток как у синтеза: реплика не изменилась — кнопка «Озвучить» запись не перезапишет
-    fpv = smart.fp(text, VOICES[lang][1], VOICE_RATE)
+    fpv = voice_fp(p, lang, text)
     mutate(pid, lambda q: q["assets"].setdefault("voice", {}).setdefault(lang, {}).__setitem__(str(n), fpv))
     return None
 
@@ -2772,6 +2805,19 @@ def veo(pid: str, req: VeoReq, bg: BackgroundTasks):
     return {"ok": True, "count": len(nums), "est_usd": round(len(nums) * 8 * VEO_PRICE_PER_SEC, 2)}
 
 
+class NarratorReq(BaseModel):
+    narrator: str = Field(pattern="^(george|microsoft)$")
+
+
+@app.put("/api/projects/{pid}/narrator")
+def set_narrator(pid: str, req: NarratorReq):
+    """Сменить диктора: реплики другого голоса станут устаревшими, кнопка «Озвучить» переделает их."""
+    if {(pid, "voice"), (pid, "montage"), (pid, "autopilot")} & ACTIVE:
+        raise HTTPException(409, "Сейчас идёт озвучка или монтаж")
+    mutate(pid, lambda p: p.update(narrator=req.narrator))
+    return {"ok": True}
+
+
 @app.post("/api/projects/{pid}/voice")
 def voice(pid: str, req: LangsReq, bg: BackgroundTasks):
     if not load(pid).get("script"):
@@ -2998,7 +3044,7 @@ def autopilot(pid: str, req: AutoReq, bg: BackgroundTasks):
 
 @app.post("/api/projects/{pid}/autopilot/stop")
 def stop_autopilot(pid: str):
-    """Рисование и проверка кадров прерываются на текущем кадре, остальные этапы доходят до конца."""
+    """Рисование и проверка кадров прерываются на текущем кадре, монтаж — на текущей сцене, остальные этапы доходят до конца."""
     load(pid)
     if (pid, "autopilot") not in ACTIVE:
         if not (load(pid).get("autopilot") or {}).get("retry_at"):
@@ -3006,6 +3052,7 @@ def stop_autopilot(pid: str):
         mutate(pid, lambda p: p.update(autopilot={"state": "stopped", "msg": "остановлено вами", "t": time.time()}))
         return {"ok": True}
     STOP.add(pid)
+    mutate(pid, lambda p: p["autopilot"].update(stop=True))     # помним и после перезапуска
     if (pid, "autopilot") not in ACTIVE:    # закончил в этот самый миг: просьба не должна остаться на следующий запуск
         STOP.discard(pid)
         return {"ok": True}

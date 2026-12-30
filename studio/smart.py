@@ -164,6 +164,10 @@ def normalize_script(s: dict) -> dict:
         s[k] = str(s.get(k) or "")
     s["tags"] = [str(x) for x in s.get("tags") or []]
     s["fact_check"] = [str(x) for x in s.get("fact_check") or []]
+    if "pronounce" in s:                # как читать имена: {"Otrar": "Oh-trar"}
+        own = s.pop("pronounce")
+        if isinstance(own, dict) and own:
+            s["pronounce"] = {str(k).strip()[:60]: str(v).strip()[:120] for k, v in list(own.items())[:200] if str(k).strip() and str(v or "").strip()}
     chapter = "Intro"
     warnings = []
     for i, sc in enumerate(s["scenes"], 1):
