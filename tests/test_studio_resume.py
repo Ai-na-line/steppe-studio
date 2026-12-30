@@ -107,7 +107,7 @@ def test_script_mail(studio, monkeypatch):  # noqa: F811
     ps = c.get("/api/projects").json()
     assert len(ps) == 1
     p = wait(c, ps[0]["id"], lambda p: p["autopilot"]["state"] == "waiting")
-    assert p["autopilot"]["need"] == "script" and p["auto"]["langs"] == ["en", "kk"] and not p["auto"]["paid"] and not p["images"]
+    assert p["autopilot"]["need"] == "script" and p["auto"]["langs"] == ["en"] and not p["look"]["subs"] and not p["auto"]["paid"] and not p["images"]
     c.portal.call(app.take_scripts)
     assert len(c.get("/api/projects").json()) == 1
     files["a.json"] = ("3", {**fake_script(3), "title": "new"}, "")

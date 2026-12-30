@@ -33,7 +33,7 @@ from studio import cite, cover, cut, facts, feed, helpers, llm, maps, mobile, mo
 from studio import inbox as mail
 from studio.llm import GEMINI_KEY, post_retry
 
-VERSION = "5.15.2"
+VERSION = "5.15.3"
 BASE = Path(__file__).parent
 ROOT_DATA = Path(os.getenv("DATA_DIR", BASE / "data"))
 DATA = ROOT_DATA / "projects"
@@ -363,7 +363,7 @@ async def take_scripts():
                     title = str(s.get("title_ru") or s.get("title") or name[:-5])
                     pid = create_project(NewProject(name=title[:120], query=str(s.get("title") or title)[:200]))["id"]
                     made = True
-                langs = ["en", *put_script(pid, s)["translations"]]
+                put_script(pid, s)      # переводы из файла сохраняются, но ролик собираем один, английский
             except Exception as e:
                 why = str(e)
         known[name] = {"sha": sha, "pid": pid, "why": why}
@@ -372,7 +372,7 @@ async def take_scripts():
             print(f"сценарий {name} не принят: {why}", flush=True)
             notify(("Сценарий не принят", f"{name}: {why}", "/m/"), "inbox")
         elif made:
-            auto = AutoReq(langs=langs, paid=False, approve=True).model_dump()
+            auto = AutoReq(langs=["en"], paid=False, approve=True).model_dump()
             mutate(pid, lambda p: p.update(auto=auto, auto_tries=0, autopilot={"state": "running", "msg": "запуск", "t": time.time()}))
             launch(None, pid, "", run_autopilot, AutoReq(**auto), key="autopilot")
 
@@ -2694,7 +2694,7 @@ def flow_queue(pid: str):
 class LookReq(BaseModel):
     titles: bool = True                               # название, главы, финальные титры
     cta: bool = True                                  # «Подписаться», колокольчик и вопрос зрителям
-    subs: bool = True                                 # субтитры прямо в кадре
+    subs: bool = False                                # субтитры прямо в кадре: выключены, на YouTube они идут отдельными дорожками
     cards: bool = True                                # заставка перед каждой новой главой
     motion: bool = True                               # живые кадры: объём, небо, огонь, снег
     look: bool = True                                 # цвет, виньетка, зерно
