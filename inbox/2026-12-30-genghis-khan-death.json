@@ -38,7 +38,8 @@
   "Гибель Мункэ при осаде: причину называют разную (болезнь, рана). Сказано только, что он умер при осаде крепости.",
   "Цитата из «Юань ши» взята из английского изложения в примечаниях Юла и Кордье, это не полный перевод хроники.",
   "Топтание могил табунами и верблюжонок: поздние авторы, скорее предание. В ролике сказано «поздние авторы добавляют».",
-  "Казахский текст перед озвучкой должен прочитать носитель языка."
+  "Сцена 24: «дворец» в цитате из «Юань ши» это походная ставка (кит. син-гун). Сцена 48: Марко Поло пишет об обычае при похоронах всех великих ханов, не только Чингисхана.",
+  "Казахский текст перед озвучкой должен прочитать носитель языка. Отдельно проверить сцену 5: слово «қызба» (лихорадка), раньше стояло «безгек» (малярия)."
  ],
  "scenes": [
   {
@@ -111,7 +112,7 @@
    "image_prompt": "Five objects on dark felt in one row lit by a single beam: a broken arrow, a scorched piece of wood, a silver hair ornament, a leather horse bridle, a small medicine bowl",
    "motion_prompt": "Light beam slides from object to object, left to right.",
    "narration_ru": "Стрела. Удар молнии. Пленная царица. Падение с коня. Лихорадка. Всё сразу правдой быть не может.",
-   "narration_kk": "Жебе. Найзағай. Тұтқын патшайым. Аттан құлау. Безгек. Бәрі бірдей шындық бола алмайды.",
+   "narration_kk": "Жебе. Найзағай. Тұтқын патшайым. Аттан құлау. Қызба. Бәрі бірдей шындық бола алмайды.",
    "source": "",
    "min_shot": 1.8
   },
@@ -322,11 +323,11 @@
   {
    "n": 24,
    "chapter": "The Last War",
-   "narration": "Eight days. No arrow, no lightning, no queen. An illness so quick that most of his empire could not have known.",
+   "narration": "The palace here means his travelling camp. Eight days. No arrow, no lightning, no queen. An illness too quick for most of his empire to know.",
    "image_prompt": "Interior of a felt tent, empty fur bed, a cooling bowl of medicine, a helmet and a sword laid beside it, grey morning light through the smoke hole",
    "motion_prompt": "Light from the smoke hole slowly fades, dust floats, still frame.",
-   "narration_ru": "Восемь дней. Ни стрелы, ни молнии, ни царицы. Болезнь такая быстрая, что большая часть его империи не могла о ней узнать.",
-   "narration_kk": "Сегіз күн. Жебе де, найзағай да, патшайым да жоқ. Ауру сондай жылдам болды, империяның көбі ол туралы біле алмас еді.",
+   "narration_ru": "Дворцом хроника называет его походную ставку. Восемь дней. Ни стрелы, ни молнии, ни царицы. Болезнь такая быстрая, что большая часть империи не могла о ней узнать.",
+   "narration_kk": "Жылнама оның жорықтағы ордасын сарай деп атайды. Сегіз күн. Жебе де, найзағай да, патшайым да жоқ. Ауру сондай жылдам болды, империяның көбі ол туралы біле алмас еді.",
    "source": ""
   },
   {
@@ -514,11 +515,11 @@
   {
    "n": 41,
    "chapter": "The Lame Kulan",
-   "narration": "The Kazakhs remember it differently. In their legend Jochi dies on a hunt, killed by a lame kulan. The same animal that frightened his father's horse.",
+   "narration": "The Kazakhs remember it differently. In their legend Jochi dies on a hunt, killed by a lame kulan. The same kind of animal that frightened his father's horse.",
    "image_prompt": "Powerful limping kulan stallion with a scarred leg facing a young Mongol prince on horseback in high golden grass, dust, tension",
    "motion_prompt": "The stallion lowers its head and charges, the prince's horse turns.",
-   "narration_ru": "Казахи помнят это иначе. В их легенде Джучи гибнет на охоте от хромого кулана. От того же зверя, что напугал коня его отца.",
-   "narration_kk": "Қазақ мұны басқаша есте сақтаған. Аңызда Жошы аңда жүріп, ақсақ құланнан қаза табады. Әкесінің атын үркіткен де сол аң еді.",
+   "narration_ru": "Казахи помнят это иначе. В их легенде Джучи гибнет на охоте от хромого кулана. От такого же зверя, что напугал коня его отца.",
+   "narration_kk": "Қазақ мұны басқаша есте сақтаған. Аңызда Жошы аңда жүріп, ақсақ құланнан қаза табады. Әкесінің атын үркіткен де дәл сондай аң еді.",
    "source": "Казахская легенда «Ақсақ құлан»"
   },
   {
@@ -584,11 +585,11 @@
   {
    "n": 48,
    "chapter": "The Road Home",
-   "narration": "Marco Polo says a dead khan's escort killed everyone on the road, saying: \"Go and wait upon your Lord in the other world!\"",
+   "narration": "Marco Polo says any dead khan's escort killed everyone on the road, saying: \"Go and wait upon your Lord in the other world!\"",
    "image_prompt": "Line of dark armoured riders appearing on a desert road in front of a small frightened caravan, dust, swords still sheathed, tense wide shot",
    "motion_prompt": "The riders stop, one hand moves to a sword hilt, wind drops.",
-   "narration_ru": "Марко Поло пишет, что стража мёртвого хана убивала всех встречных со словами: «Ступайте служить вашему господину на том свете!»",
-   "narration_kk": "Марко Поло өлген ханның күзеті жолда кездескеннің бәрін өлтіріп, былай деген дейді: «Барыңдар, о дүниеде иелеріңе қызмет етіңдер!»",
+   "narration_ru": "Марко Поло пишет, что стража любого умершего хана убивала всех встречных со словами: «Ступайте служить вашему господину на том свете!»",
+   "narration_kk": "Марко Поло қайтыс болған кез келген ханның күзеті жолда кездескеннің бәрін өлтіріп, былай деген дейді: «Барыңдар, о дүниеде иелеріңе қызмет етіңдер!»",
    "source": "ЦИТАТА: Marco Polo, I, 51, tr. H. Yule. RU и KK: перевод наш",
    "cite": {
     "text": "Go and wait upon your Lord in the other world",
