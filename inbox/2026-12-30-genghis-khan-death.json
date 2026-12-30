@@ -1,0 +1,730 @@
+{
+ "title": "Genghis Khan's Last Order: Hide My Death (1227)",
+ "title_ru": "Последний приказ Чингисхана: скройте мою смерть (1227)",
+ "title_kk": "Шыңғыс ханның соңғы бұйрығы: өлімімді жасырыңдар (1227)",
+ "description": "In August 1227 Genghis Khan died during the war against the Tangut kingdom, and his death was kept secret. Eight centuries later there is still no grave and at least five different stories: a fall during a kulan hunt, an arrow, a thunderclap, a captive queen, and a short illness. This film opens the old books one by one, the Secret History of the Mongols, the History of Yuan, Rashid al-Din, John of Plano Carpini, Marco Polo and Sagang Sechen, and compares them with the Kazakh legend of Aqsaq Qulan, the lame kulan that killed his eldest son Jochi. The film says openly what is a record, what is a legend and what nobody knows.\n\nSources: The Secret History of the Mongols, 256, 265-268; Yuan shi, 1; Rashid al-Din, Compendium of Chronicles; The Book of Ser Marco Polo, tr. H. Yule, ed. H. Cordier (1903); R. Hakluyt, Principal Navigations (Carpini, Rubruck); J. Curtin, The Mongols: A History (1908); W. You, F. Galassi, E. Varotto, M. Henneberg, International Journal of Infectious Diseases 104 (2021), 347-348. Images are AI reconstructions, not historical portraits.",
+ "tags": [
+  "Genghis Khan",
+  "how did Genghis Khan die",
+  "death of Genghis Khan",
+  "Genghis Khan tomb",
+  "Secret History of the Mongols",
+  "Jochi",
+  "Aksak Kulan",
+  "Ulytau",
+  "Tangut",
+  "Western Xia",
+  "Mongol Empire",
+  "Marco Polo",
+  "Rashid al-Din",
+  "Burkhan Khaldun",
+  "Great Steppe",
+  "Kazakhstan history",
+  "Central Asia history",
+  "history documentary"
+ ],
+ "hook": "August 1227. In a felt tent, the most feared man on earth is dying. His last order is simple: tell no one.",
+ "style_bible": "Cinematic historical documentary, photorealistic, 35mm film look with fine grain, 16:9. 13th century Mongol steppe and north-west China. Palette: smoke grey felt, cold blue mist, ember orange, dry gold grass, muted crimson. Low sun, firelight or single lamp, haze and dust. Accurate Mongol clothing: deel robes, fur hats, lamellar leather armour, round shields, composite bows; Tangut armour and robes for the enemy. IMPORTANT: the face of Genghis Khan is never clearly shown, only his back, hands, silhouette or a face lost in shadow. Kulan is a wild ass with a sandy coat, short dark mane and a dark stripe on the back, never a zebra or a horse. Natural faces, no gore, no modern objects, no text, letters, logos or watermarks in frame.",
+ "fact_check": [
+  "Место смерти спорно: чаще называют горы Люпань или соседний район, а «Юань ши» указывает ставку Халаоту на реке Сали. Поэтому место смерти в ролике прямо не названо.",
+  "Дата: «Юань ши» даёт начало болезни в день жэнь-у (18 августа) и смерть через восемь дней (25 августа). 18 августа как день смерти тоже встречается. В ролике сказано только «август».",
+  "Возраст: 66 лет по «Юань ши», 72 по персидским авторам. Сказано «за шестьдесят».",
+  "Приказ скрыть смерть: Рашид ад-Дин в пересказах и Curtin (1908). Сам текст Рашид ад-Дина не открыт, желательно сверить.",
+  "«Сокровенное сказание», § 256 и 265: пересказ своими словами, не цитаты. Охота, конь, жар ночью и слова Есуй подтверждены по английским переводам в поиске. Ответ тангутов (сцены 14–15) сверить с изданием Рахевильца или Козина.",
+  "Болезнь в войске и ревень: биография Елюй Чуцая в «Юань ши». Чума названа в статье 2021 года самой вероятной, это гипотеза, а не доказанный факт.",
+  "Рассказ о Джучи (зов отца, путник, видевший охоту) идёт от Рашид ад-Дина, проверен по обзорам (Astana Times, 2026 и др.), сам текст не открыт. Дата смерти Джучи: 1227, иногда 1225. Есть и версия Джузджани об отравлении, в ролик не вошла.",
+  "Мавзолей Джучи: дата «после 1300» взята из статей об исследовании PNAS (февраль 2026), сама статья не открыта.",
+  "Легенда «Ақсақ құлан» имеет варианты: свинец заливают в домбру или кобыз, гибнет сам Джучи или его сын.",
+  "Гибель Мункэ при осаде: причину называют разную (болезнь, рана). Сказано только, что он умер при осаде крепости.",
+  "Цитата из «Юань ши» взята из английского изложения в примечаниях Юла и Кордье, это не полный перевод хроники.",
+  "Топтание могил табунами и верблюжонок: поздние авторы, скорее предание. В ролике сказано «поздние авторы добавляют».",
+  "Казахский текст перед озвучкой должен прочитать носитель языка."
+ ],
+ "scenes": [
+  {
+   "n": 1,
+   "chapter": "The Secret",
+   "narration": "August 1227. In a felt tent, the most feared man on earth is dying. His last order is simple: tell no one.",
+   "image_prompt": "Dark felt command tent at night, an old Mongol ruler lying under furs seen from behind, face in shadow, one hand raised to stop a kneeling general, single oil lamp",
+   "motion_prompt": "Lamp flame trembles, the raised hand slowly lowers, very slow push in.",
+   "narration_ru": "Август 1227 года. В войлочном шатре умирает самый грозный человек на земле. Его последний приказ прост: никому не говорить.",
+   "narration_kk": "1227 жылдың тамызы. Киіз шатырда жер бетіндегі ең айбарлы адам өліп барады. Оның соңғы бұйрығы қысқа: ешкімге айтпаңдар.",
+   "source": "Рашид ад-Дин, «Сборник летописей»: приказ скрыть смерть; Curtin, 1908",
+   "min_shot": 1.8
+  },
+  {
+   "n": 2,
+   "chapter": "The Secret",
+   "narration": "His name is Genghis Khan. His land runs from the Caspian Sea to the Pacific. And outside the tent, a war is still going on.",
+   "image_prompt": "Aerial night view of a huge Mongol camp in a mountain valley, hundreds of felt tents and campfires, horses, a dark besieged city far away on the plain",
+   "motion_prompt": "Slow drone rise from one lit tent to reveal the endless camp and the distant city.",
+   "narration_ru": "Его имя Чингисхан. Его земли тянутся от Каспия до Тихого океана. А за стенами шатра всё ещё идёт война.",
+   "narration_kk": "Оның есімі – Шыңғыс хан. Жері Каспийден Тынық мұхитқа дейін созылып жатыр. Ал шатырдың сыртында соғыс әлі жүріп жатыр.",
+   "source": "Атлас: Монгольская империя, 1221",
+   "min_shot": 1.8,
+   "map": {
+    "kind": "map",
+    "title": "The Mongol Empire, 1220s",
+    "realms": [
+     "mongol_1221"
+    ],
+    "neighbors": [
+     "jin",
+     "song",
+     "rus"
+    ],
+    "cities": [
+     "karakorum",
+     "samarkand",
+     "zhongdu"
+    ],
+    "share": 0.5,
+    "at": "end"
+   }
+  },
+  {
+   "n": 3,
+   "chapter": "The Secret",
+   "narration": "The enemy king is about to surrender. If he learns the khan is dead, he may fight on. So no one weeps. No one sends word.",
+   "image_prompt": "Mongol generals standing silent around a closed felt tent at dawn, grim faces, one guard with a spear blocking the entrance, cold blue mist",
+   "motion_prompt": "Mist drifts, a guard crosses the spear over the entrance, nobody moves.",
+   "narration_ru": "Вражеский царь вот-вот сдастся. Но если он узнает, что хан мёртв, может передумать. Поэтому никто не плачет. Никто не шлёт вестей.",
+   "narration_kk": "Жау патшасы берілгелі тұр. Бірақ ханның өлгенін білсе, қайта соғысуы мүмкін. Сондықтан ешкім жыламайды. Ешкім хабар жібермейді.",
+   "source": "Рашид ад-Дин; Curtin, 1908, с приказом о царе тангутов",
+   "min_shot": 1.8
+  },
+  {
+   "n": 4,
+   "chapter": "The Secret",
+   "narration": "The order worked too well. Eight hundred years later we still have no witness, no grave, and at least five different deaths.",
+   "image_prompt": "Vast empty Mongolian steppe under heavy clouds, a single weathered wooden cart wheel half sunk in the grass, no people",
+   "motion_prompt": "Wind bends the grass in waves around the wheel, slow pull back.",
+   "narration_ru": "Приказ исполнили слишком хорошо. Прошло восемьсот лет, а у нас нет ни свидетеля, ни могилы. Зато есть по меньшей мере пять разных смертей.",
+   "narration_kk": "Бұйрық тым жақсы орындалды. Сегіз жүз жыл өтті, ал бізде куә да, қабір де жоқ. Есесіне кемінде бес түрлі өлім бар.",
+   "source": "",
+   "min_shot": 1.8
+  },
+  {
+   "n": 5,
+   "chapter": "The Secret",
+   "narration": "An arrow. A bolt of lightning. A captive queen. A fall from a horse. A fever. They cannot all be true.",
+   "image_prompt": "Five objects on dark felt in one row lit by a single beam: a broken arrow, a scorched piece of wood, a silver hair ornament, a leather horse bridle, a small medicine bowl",
+   "motion_prompt": "Light beam slides from object to object, left to right.",
+   "narration_ru": "Стрела. Удар молнии. Пленная царица. Падение с коня. Лихорадка. Всё сразу правдой быть не может.",
+   "narration_kk": "Жебе. Найзағай. Тұтқын патшайым. Аттан құлау. Безгек. Бәрі бірдей шындық бола алмайды.",
+   "source": "",
+   "min_shot": 1.8
+  },
+  {
+   "n": 6,
+   "chapter": "The Secret",
+   "narration": "One of these stories begins with a wild animal. And the Kazakh steppe tells almost the same story about his eldest son.",
+   "image_prompt": "A lone wild ass, kulan, sandy coat with dark stripe on the back, standing on a ridge at sunset looking straight at the camera, dust in the air",
+   "motion_prompt": "The kulan lifts its head, ears turn, then it bolts out of frame.",
+   "narration_ru": "Одна из этих историй начинается с дикого зверя. И почти то же самое казахская степь рассказывает о его старшем сыне.",
+   "narration_kk": "Осы әңгімелердің бірі жабайы аңнан басталады. Ал қазақ даласы дәл осындай оқиғаны оның үлкен ұлы туралы айтады.",
+   "source": "",
+   "min_shot": 1.8
+  },
+  {
+   "n": 7,
+   "chapter": "The Secret",
+   "narration": "So let us open the old books, one by one, and ask each of them the same question. How did Genghis Khan die?",
+   "image_prompt": "Old manuscripts of different cultures stacked on a wooden table, Chinese stitched book, Persian leather codex, European parchment, candle light, dust",
+   "motion_prompt": "Slow glide over the books, a hand opens the first one.",
+   "narration_ru": "Откроем старые книги одну за другой и каждой зададим один и тот же вопрос. Как умер Чингисхан?",
+   "narration_kk": "Ескі кітаптарды бірінен соң бірін ашып, әрқайсысына бір ғана сұрақ қояйық. Шыңғыс хан қалай өлді?",
+   "source": "",
+   "min_shot": 1.8
+  },
+  {
+   "n": 8,
+   "chapter": "The Wild Herd",
+   "narration": "Winter, on the road to his last war. The khan is over sixty, and he still hunts beside his men.",
+   "image_prompt": "Column of Mongol riders in fur hats and lamellar armour crossing a snowy plain, an old broad-shouldered rider in front seen from behind, frozen breath",
+   "motion_prompt": "Riders move forward through light snow, camera follows behind the leader.",
+   "narration_ru": "Зима, дорога на последнюю войну. Хану за шестьдесят, но он по-прежнему охотится вместе со своими людьми.",
+   "narration_kk": "Қыс. Соңғы соғысқа бара жатқан жол. Хан алпыстан асқан, бірақ әлі де жауынгерлерімен бірге аңға шығады.",
+   "source": "«Сокровенное сказание», § 265"
+  },
+  {
+   "n": 9,
+   "chapter": "The Wild Herd",
+   "narration": "The Secret History of the Mongols, their oldest book, names the place: Arbuqa. It even names his horse: Josotu Boro, the reddish grey.",
+   "image_prompt": "Close-up of a strong reddish-grey Mongolian horse with a thick winter mane, frost on the muzzle, simple leather bridle, snowy steppe behind",
+   "motion_prompt": "The horse snorts, steam rises, it turns its eye toward the camera.",
+   "narration_ru": "«Сокровенное сказание», древнейшая книга монголов, называет место: Арбуха. И даже коня: Джосоту-Боро, красновато-серый.",
+   "narration_kk": "Моңғолдардың ең көне кітабы «Құпия шежіре» жердің атын да айтады: Арбұқа. Тіпті атының есімі де бар: Жосоту-Боро, қызғылт көк ат.",
+   "source": "«Сокровенное сказание», § 265"
+  },
+  {
+   "n": 10,
+   "chapter": "The Wild Herd",
+   "narration": "The prey is the kulan, the wild ass of the steppe. It is fast and nervous, and it runs in a thundering herd.",
+   "image_prompt": "Large herd of wild kulans galloping across a frozen plain, sandy coats, snow and dust flying from the hooves, low winter sun",
+   "motion_prompt": "The herd rushes diagonally past the camera, ground shaking.",
+   "narration_ru": "Добыча – кулан, дикий осёл степи. Он быстрый и пугливый, а его табун несётся с грохотом.",
+   "narration_kk": "Олжасы – құлан, даланың жабайы есегі. Ол жүйрік әрі үркек, ал үйірі дүрсілдетіп шабады.",
+   "source": "«Сокровенное сказание», § 265"
+  },
+  {
+   "n": 11,
+   "chapter": "The Wild Herd",
+   "narration": "The herd breaks straight toward the riders. The grey horse shies. And the man who broke empires falls to the ground.",
+   "image_prompt": "Reddish-grey horse rearing in panic as wild kulans rush past, an old rider in a fur coat losing the saddle, face hidden by snow dust, dramatic low angle",
+   "motion_prompt": "The horse rears, the rider slips sideways, snow dust covers the frame.",
+   "narration_ru": "Табун летит прямо на всадников. Серый конь шарахается. И человек, сокрушавший империи, падает на землю.",
+   "narration_kk": "Үйір салт аттыларға қарай лап қояды. Көк ат үркіп кетеді. Сөйтіп, империяларды құлатқан адам жерге құлайды.",
+   "source": "«Сокровенное сказание», § 265"
+  },
+  {
+   "n": 12,
+   "chapter": "The Wild Herd",
+   "narration": "That night his body burns with fever. His wife Yisui calls the princes and commanders and tells them to decide what to do.",
+   "image_prompt": "A Mongol noblewoman in a tall boqta headdress standing at a tent entrance at night, speaking to armoured commanders, worried faces, fire light",
+   "motion_prompt": "She turns from the dark tent to the men, firelight moves over their faces.",
+   "narration_ru": "Ночью его тело горит от жара. Его жена Есуй созывает царевичей и военачальников и велит решать, что делать.",
+   "narration_kk": "Түнде оның денесі от болып жанады. Әйелі Есуй ханзадалар мен қолбасшыларды шақырып, не істеу керегін шешуді айтады.",
+   "source": "«Сокровенное сказание», § 265"
+  },
+  {
+   "n": 13,
+   "chapter": "The Wild Herd",
+   "narration": "The advice is wise. The enemy lives behind walls. Cities do not run away. Go home, heal, and come back later.",
+   "image_prompt": "Council of Mongol commanders sitting in a circle inside a large felt tent, an elder general Tolun gesturing calmly, map of sand and stones on the ground",
+   "motion_prompt": "The elder general moves a stone back on the sand map, others nod.",
+   "narration_ru": "Совет мудрый. Враг живёт за стенами. Города никуда не убегут. Вернись домой, вылечись и приди снова.",
+   "narration_kk": "Кеңес дұрыс. Жау қабырғаның ішінде отыр. Қалалар қашып кетпейді. Үйге қайтып, жазылып, кейін келу керек.",
+   "source": "«Сокровенное сказание», § 265, совет Толун-черби"
+  },
+  {
+   "n": 14,
+   "chapter": "The Wild Herd",
+   "narration": "But the khan will not turn back without an answer. He sends messengers to the enemy. And the reply that comes is an insult.",
+   "image_prompt": "Two Mongol messengers before a proud Tangut general in ornate lamellar armour in a stone hall, he laughs and points at the door",
+   "motion_prompt": "The general leans forward with a mocking smile, the messengers stiffen.",
+   "narration_ru": "Но хан не повернёт назад, не получив ответа. Он шлёт к врагу послов. И в ответ получает оскорбление.",
+   "narration_kk": "Бірақ хан жауап алмай кері қайтпайды. Ол жауға елші жібереді. Ал келген жауап – қорлау еді.",
+   "source": "«Сокровенное сказание», § 265, ответ Аша-Гамбу"
+  },
+  {
+   "n": 15,
+   "chapter": "The Wild Herd",
+   "narration": "If you want to fight, come and fight. If you want gold, come and take it. After such words, the khan decides, he cannot retreat.",
+   "image_prompt": "Old khan's hands gripping the edge of a fur blanket and pushing himself up, armour waiting on a wooden stand, face outside the light",
+   "motion_prompt": "The hands tighten, he rises, the shadow of his figure grows on the tent wall.",
+   "narration_ru": "Хочешь войны – приходи и воюй. Хочешь золота – приходи и возьми. После таких слов, решает хан, отступать нельзя.",
+   "narration_kk": "Соғысқың келсе – кел де соғыс. Алтын керек болса – кел де ал. Мұндай сөзден кейін шегінуге болмайды, деп шешеді хан.",
+   "source": "«Сокровенное сказание», § 265 (пересказ, не цитата)"
+  },
+  {
+   "n": 16,
+   "chapter": "The Wild Herd",
+   "narration": "So an injured old man rides on to war. Many retellings say the fall killed him. The Secret History itself does not say that.",
+   "image_prompt": "Old rider seen from behind, slightly bent in the saddle, leading a long army toward dark mountains, snow and wind",
+   "motion_prompt": "The army slowly moves away from the camera into the snowstorm.",
+   "narration_ru": "И раненый старик едет на войну. Во многих пересказах его убило это падение. Но само «Сокровенное сказание» такого не говорит.",
+   "narration_kk": "Сөйтіп, жарақаттанған қарт соғысқа аттанады. Көп жерде оны осы құлау өлтірді деп жазады. Бірақ «Құпия шежіренің» өзі олай демейді.",
+   "source": "«Сокровенное сказание», §§ 265–268: причина смерти не названа"
+  },
+  {
+   "n": 17,
+   "chapter": "The Last War",
+   "narration": "The enemy was the Tangut kingdom, Western Xia, between the Gobi and the Yellow River. It had promised him soldiers. When he asked, it refused.",
+   "image_prompt": "Tangut royal city with massive rammed-earth walls and pagoda-like beehive tomb towers on a desert plain, mountains behind, banners",
+   "motion_prompt": "Slow aerial approach over the towers toward the city walls.",
+   "narration_ru": "Врагом было Тангутское царство, Западное Ся, между Гоби и Жёлтой рекой. Оно обещало ему воинов. А когда он попросил, отказало.",
+   "narration_kk": "Жауы – Тангут патшалығы, Батыс Ся, Гоби мен Хуанхэ өзенінің арасында. Ол ханға әскер беруге уәде еткен. Сұраған кезде бас тартты.",
+   "source": "«Сокровенное сказание», § 256; «Юань ши», 1"
+  },
+  {
+   "n": 18,
+   "chapter": "The Last War",
+   "narration": "City after city fell. The war went on for more than a year. The fall from the horse was already far behind him.",
+   "image_prompt": "Mongol siege engines at dusk before a burning fortress wall in the desert, smoke columns, silhouettes of riders",
+   "motion_prompt": "Smoke rolls across the frame, a siege engine releases, embers rise.",
+   "narration_ru": "Город падал за городом. Война шла больше года. Падение с коня осталось далеко позади.",
+   "narration_kk": "Қалалар бірінен соң бірі құлады. Соғыс бір жылдан астам созылды. Аттан құлаған күн артта қалды.",
+   "source": "«Юань ши», 1; Curtin, 1908"
+  },
+  {
+   "n": 19,
+   "chapter": "The Last War",
+   "narration": "After one siege, sickness spread through the Mongol camp. The khan's adviser, Yelu Chucai, treated the soldiers with rhubarb root.",
+   "image_prompt": "Tall long-bearded Khitan scholar in a simple robe giving a steaming bowl to a sick soldier in a dim tent, dried rhubarb roots on a cloth",
+   "motion_prompt": "He holds the bowl to the soldier's lips, steam curls, slow push in.",
+   "narration_ru": "После одной из осад в монгольском лагере началась болезнь. Советник хана Елюй Чуцай лечил воинов корнем ревеня.",
+   "narration_kk": "Бір қоршаудан кейін моңғол қосында ауру тарады. Ханның кеңесшісі Елюй Чуцай жауынгерлерді рауғаш тамырымен емдеді.",
+   "source": "«Юань ши», биография Елюй Чуцая; IJID, 2021"
+  },
+  {
+   "n": 20,
+   "chapter": "The Last War",
+   "narration": "Remember that sickness. It is one small line in a Chinese chronicle, and it may be the most important line in this story.",
+   "image_prompt": "Macro of an old Chinese woodblock-printed page with columns blurred and unreadable, a brush resting beside it, candle light",
+   "motion_prompt": "Rack focus from the brush to the blurred page, candle flickers.",
+   "narration_ru": "Запомните эту болезнь. Это одна короткая строка в китайской хронике. Но, возможно, самая важная во всей истории.",
+   "narration_kk": "Осы ауруды есте сақтаңыз. Бұл қытай жылнамасындағы бір ғана қысқа жол. Бірақ ол осы оқиғадағы ең маңызды жол болуы мүмкін.",
+   "source": ""
+  },
+  {
+   "n": 21,
+   "chapter": "The Last War",
+   "narration": "In the summer of 1227 the khan moved to the cool Liupan mountains to rest. The Tangut king asked for one month to surrender.",
+   "image_prompt": "Green misty Liupan mountains in summer, white Mongol tents on a high meadow, horses grazing, distant thunderclouds",
+   "motion_prompt": "Clouds flow over the ridge, slow lateral drone move over the tents.",
+   "narration_ru": "Летом 1227 года хан ушёл от жары в горы Люпань. Тангутский царь попросил месяц, чтобы сдаться.",
+   "narration_kk": "1227 жылдың жазында хан ыстықтан қашып, Люпань тауына көтерілді. Тангут патшасы берілу үшін бір ай сұрады.",
+   "source": "«Юань ши» по Yule–Cordier, I, гл. 51, прим. 3; Curtin, 1908"
+  },
+  {
+   "n": 22,
+   "chapter": "The Last War",
+   "narration": "Then the chronicle records something strange. The khan says that when five planets met in the sky, he promised to stop the killing and looting.",
+   "image_prompt": "Night sky over a mountain camp with five bright planets close together above the ridge, an old man seen from behind looking up",
+   "motion_prompt": "Stars slowly turn, the figure lifts his head, camera tilts up.",
+   "narration_ru": "И тут хроника записывает странную вещь. Хан говорит: когда на небе сошлись пять планет, он обещал прекратить убийства и грабежи.",
+   "narration_kk": "Осы тұста жылнама таңғаларлық нәрсе жазады. Хан аспанда бес планета тоғысқанда қырғын мен тонауды тоқтатуға уәде бергенін айтады.",
+   "source": "«Юань ши», 1, 6-й месяц 1227 г."
+  },
+  {
+   "n": 23,
+   "chapter": "The Last War",
+   "narration": "A few weeks later comes the line we need. \"The Emperor fell ill, and eight days later died in his palace.\"",
+   "image_prompt": "Chinese court historian in Yuan dynasty robes writing with a brush by candlelight, his shadow large on the wall, page not readable",
+   "motion_prompt": "The brush stops mid-stroke, the historian lifts it, candle flame bends.",
+   "narration_ru": "А через несколько недель появляется нужная нам строка. «Император заболел и восемь дней спустя умер в своём дворце».",
+   "narration_kk": "Бірнеше аптадан кейін бізге керек жол шығады. «Император ауырып, сегіз күннен соң өз сарайында қайтыс болды».",
+   "source": "ЦИТАТА: «Юань ши», 1, в изложении примечаний Yule–Cordier к Марко Поло, 1903. RU и KK: перевод наш",
+   "cite": {
+    "text": "The Emperor fell ill, and eight days later died in his palace",
+    "author": "History of Yuan (Yuan shi)",
+    "work": "annals for 1227, in The Book of Ser Marco Polo",
+    "place": "book I, ch. 51, note 3",
+    "translator": "H. Yule, H. Cordier, 1903",
+    "url": "https://www.gutenberg.org/cache/epub/10636/pg10636.txt",
+    "ok": {
+     "fp": "7173f642161e",
+     "how": "hand",
+     "note": "Claude, 30.12.2026: совпало слово в слово с текстом Project Gutenberg (копия GITenberg на GitHub)"
+    }
+   },
+   "map": {
+    "share": 0.55,
+    "image": "023",
+    "kind": "quote",
+    "text": "The Emperor fell ill, and eight days later died in his palace",
+    "author": "HISTORY OF YUAN (YUAN SHI)",
+    "source": "annals for 1227, in The Book of Ser Marco Polo, book I, ch. 51, note 3"
+   },
+   "pause": 1.2
+  },
+  {
+   "n": 24,
+   "chapter": "The Last War",
+   "narration": "Eight days. No arrow, no lightning, no queen. An illness so quick that most of his empire could not have known.",
+   "image_prompt": "Interior of a felt tent, empty fur bed, a cooling bowl of medicine, a helmet and a sword laid beside it, grey morning light through the smoke hole",
+   "motion_prompt": "Light from the smoke hole slowly fades, dust floats, still frame.",
+   "narration_ru": "Восемь дней. Ни стрелы, ни молнии, ни царицы. Болезнь такая быстрая, что большая часть его империи не могла о ней узнать.",
+   "narration_kk": "Сегіз күн. Жебе де, найзағай да, патшайым да жоқ. Ауру сондай жылдам болды, империяның көбі ол туралы біле алмас еді.",
+   "source": ""
+  },
+  {
+   "n": 25,
+   "chapter": "The Last War",
+   "narration": "Even then he was planning. The best enemy troops guard the Tong Pass, he told his generals. Go around them, through the lands of Song.",
+   "image_prompt": "Weak hand of an old ruler drawing a curved line in the sand of a tactical map with small stones for mountains, commanders' faces leaning in",
+   "motion_prompt": "The finger draws a wide arc around the stones, then rests.",
+   "narration_ru": "Даже тогда он думал о войне. Лучшие войска врага стерегут заставу Тунгуань, сказал он полководцам. Обойдите их через земли Сун.",
+   "narration_kk": "Сонда да ол соғысты ойлады. Жаудың ең мықты әскері Тунгуань асуын күзетіп тұр, деді ол қолбасшыларына. Сун жерімен айналып өтіңдер.",
+   "source": "«Юань ши», 1: предсмертный план войны с Цзинь"
+  },
+  {
+   "n": 26,
+   "chapter": "The Last War",
+   "narration": "Seven years later the Jin empire fell, almost exactly the way he had described it.",
+   "image_prompt": "Burning gate of a great Chinese walled city at night, Mongol cavalry entering in silhouette, sparks and smoke",
+   "motion_prompt": "Riders pass through the glowing gate, sparks fly upward.",
+   "narration_ru": "Через семь лет империя Цзинь пала почти точно так, как он описал.",
+   "narration_kk": "Жеті жылдан кейін Цзинь империясы дәл ол айтқандай дерлік құлады.",
+   "source": "Падение Цзинь, 1234"
+  },
+  {
+   "n": 27,
+   "chapter": "The Last War",
+   "narration": "And the Tangut king? He came out to surrender to a man who was already dead. He was killed, and his kingdom vanished.",
+   "image_prompt": "Tangut king in white robes walking alone out of a huge city gate toward a line of motionless Mongol riders and one closed tent",
+   "motion_prompt": "He walks slowly forward, the riders do not move, the gate closes behind him.",
+   "narration_ru": "А тангутский царь? Он вышел сдаваться человеку, который был уже мёртв. Его убили, и царство исчезло.",
+   "narration_kk": "Ал тангут патшасы ше? Ол өліп қойған адамға берілуге шықты. Оны өлтірді, патшалығы жер бетінен жоғалды.",
+   "source": "Рашид ад-Дин; Curtin, 1908"
+  },
+  {
+   "n": 28,
+   "chapter": "The Stories Grow",
+   "narration": "But a secret leaves an empty space, and people do not like empty spaces. So the stories began.",
+   "image_prompt": "Night campfire at a caravan stop, travellers of different nations leaning in to listen to an old storyteller, sparks rising",
+   "motion_prompt": "Sparks rise into the dark, faces lean closer to the fire.",
+   "narration_ru": "Но тайна оставляет пустоту, а люди пустоты не любят. И начали рождаться истории.",
+   "narration_kk": "Бірақ құпия бос орын қалдырады, ал адамдар бос орынды ұнатпайды. Сөйтіп, әңгімелер туа бастады.",
+   "source": ""
+  },
+  {
+   "n": 29,
+   "chapter": "The Stories Grow",
+   "narration": "About twenty years later the Pope's envoy, John of Plano Carpini, came to the Mongols. He wrote that a thunderclap had killed Genghis Khan.",
+   "image_prompt": "Elderly Franciscan friar in a brown robe on a small Mongolian horse, crossing a stormy steppe, lightning on the horizon",
+   "motion_prompt": "Lightning flashes far away, the friar pulls his hood and rides on.",
+   "narration_ru": "Лет через двадцать к монголам приехал посол папы римского Плано Карпини. Он записал, что Чингисхана убил удар грома.",
+   "narration_kk": "Жиырма жылдай өткенде моңғолдарға Рим папасының елшісі Плано Карпини келді. Ол Шыңғыс ханды найзағай соқты деп жазды.",
+   "source": "Плано Карпини, 1247 (Hakluyt, гл. 13): slaine by a thunderclap"
+  },
+  {
+   "n": 30,
+   "chapter": "The Stories Grow",
+   "narration": "It fits what people feared. William of Rubruck wrote that in a storm Mongols wrapped themselves in black felt and hid until the thunder passed.",
+   "image_prompt": "Mongol family wrapped in black felt huddling inside a dark tent, blue lightning glow through the gaps, frightened eyes",
+   "motion_prompt": "Lightning glow pulses through the felt, they pull the cloth tighter.",
+   "narration_ru": "Это похоже на то, чего здесь боялись. Рубрук писал, что в грозу монголы заворачивались в чёрный войлок и прятались, пока гром не стихнет.",
+   "narration_kk": "Бұл жұрттың қорқынышына сай келеді. Рубрук моңғолдар найзағай кезінде қара киізге оранып, күн күркірегенше тығылып отырады деп жазған.",
+   "source": "Рубрук, 1255 (Hakluyt)"
+  },
+  {
+   "n": 31,
+   "chapter": "The Stories Grow",
+   "narration": "Then comes Marco Polo. At a castle, he says, \"there he was shot with an arrow in the knee, so that he died of his wound.\"",
+   "image_prompt": "Arrow in flight toward a rider below a stone fortress wall, motion blur, low sun, the rider's face hidden by his raised arm",
+   "motion_prompt": "The arrow crosses the frame, cut on the horse's sudden turn.",
+   "narration_ru": "Потом приходит Марко Поло. У одной крепости, пишет он, «ему попала в колено стрела, и от этой раны он умер».",
+   "narration_kk": "Содан кейін Марко Поло келеді. Бір қамалдың түбінде, дейді ол, «оның тізесіне жебе тиіп, сол жарадан қайтыс болды».",
+   "source": "ЦИТАТА: Marco Polo, I, 50, tr. H. Yule. RU и KK: перевод наш",
+   "cite": {
+    "text": "there he was shot with an arrow in the knee, so that he died of his wound",
+    "author": "Marco Polo",
+    "work": "The Book of Ser Marco Polo",
+    "place": "I, 50",
+    "translator": "H. Yule, 1903",
+    "url": "https://www.gutenberg.org/cache/epub/10636/pg10636.txt",
+    "ok": {
+     "fp": "d00aaa1503e0",
+     "how": "hand",
+     "note": "Claude, 30.12.2026: совпало слово в слово с текстом Project Gutenberg (копия GITenberg на GitHub)"
+    }
+   },
+   "map": {
+    "share": 0.55,
+    "image": "031",
+    "kind": "quote",
+    "text": "there he was shot with an arrow in the knee, so that he died of his wound",
+    "author": "MARCO POLO",
+    "source": "The Book of Ser Marco Polo, I, 50"
+   },
+   "pause": 1.2
+  },
+  {
+   "n": 32,
+   "chapter": "The Stories Grow",
+   "narration": "But Polo wrote about seventy years after the event. His editors suspected he mixed up two khans: the grandson, Mongke, died besieging a fortress.",
+   "image_prompt": "Medieval Venetian prisoner dictating to a scribe in a stone cell in Genoa, daylight from a small barred window, parchment sheets",
+   "motion_prompt": "The scribe writes, the storyteller gestures toward the window.",
+   "narration_ru": "Но Поло писал лет через семьдесят. Издатели его книги подозревали, что он спутал двух ханов: внук, Мункэ, умер при осаде крепости.",
+   "narration_kk": "Бірақ Поло бұл оқиғадан жетпіс жылдай кейін жазды. Кітабын шығарушылар ол екі ханды шатастырған деп күдіктенді: немересі Мөңке қамал қоршауында қайтыс болған.",
+   "source": "Yule–Cordier, I, гл. 50, прим. 1 (догадка Опперта)"
+  },
+  {
+   "n": 33,
+   "chapter": "The Stories Grow",
+   "narration": "The darkest story came last. A Mongol chronicle of 1662, more than four hundred years later, tells of the Tangut queen Kurbeljin.",
+   "image_prompt": "Portrait of a beautiful Tangut queen in a high golden crown and dark red robe, proud calm eyes, candlelight, half the face in shadow",
+   "motion_prompt": "Very slow push in on her eyes, a candle goes out behind her.",
+   "narration_ru": "Самая мрачная история появилась последней. Монгольская летопись 1662 года, спустя четыреста с лишним лет, рассказывает о тангутской царице Гурбэлджин.",
+   "narration_kk": "Ең қараңғы әңгіме соңында пайда болды. 1662 жылғы моңғол шежіресі, төрт жүз жылдан астам уақыт өткенде, тангут патшайымы Гүрбелжін туралы айтады.",
+   "source": "Саган Сэчэн, 1662; Yule–Cordier; Curtin, 1908"
+  },
+  {
+   "n": 34,
+   "chapter": "The Stories Grow",
+   "narration": "In it, the khan and the Tangut king fight with magic. The king becomes a snake, the khan a great bird. The king becomes a tiger, the khan a lion.",
+   "image_prompt": "Mythic scene in the style of a painted scroll come to life: a giant bird of prey diving at a huge coiled serpent among storm clouds",
+   "motion_prompt": "The bird dives, the serpent uncoils, ink-like clouds swirl.",
+   "narration_ru": "В ней хан и царь тангутов сражаются волшебством. Царь становится змеёй, хан огромной птицей. Царь тигром, а хан львом.",
+   "narration_kk": "Онда хан мен тангут патшасы сиқырмен айқасады. Патша жыланға, хан алып құсқа айналады. Патша жолбарыс болса, хан арыстан болады.",
+   "source": "Саган Сэчэн, по Curtin, 1908"
+  },
+  {
+   "n": 35,
+   "chapter": "The Stories Grow",
+   "narration": "The king dies. His beautiful queen is brought to the khan's tent. In the night she harms him, and he never recovers.",
+   "image_prompt": "Queen's silhouette behind the thin curtain of a royal tent at night, a silver hairpin glinting in her hand, a lamp almost burned out",
+   "motion_prompt": "The hairpin glints once, the lamp dies, darkness.",
+   "narration_ru": "Царь погибает. Его красавицу жену приводят в шатёр хана. Ночью она причиняет ему вред, и он уже не поправляется.",
+   "narration_kk": "Патша өледі. Сұлу жарын ханның шатырына алып келеді. Түнде ол ханға зиян жасайды, хан содан қайтып оңалмайды.",
+   "source": "Yule–Cordier, I, гл. 50, прим. 1: «bodily mischief», какой именно, не сказано"
+  },
+  {
+   "n": 36,
+   "chapter": "The Stories Grow",
+   "narration": "Then she walks into the Yellow River and drowns. And the Mongols called that river Khatun Gol, the Queen's River.",
+   "image_prompt": "Woman in a dark red robe seen from behind, standing at the edge of a wide yellow river at dawn, crown lying on the sand",
+   "motion_prompt": "Mist moves over the water, she takes one step, hold on the crown.",
+   "narration_ru": "А потом она входит в Жёлтую реку и тонет. Монголы называли эту реку Хатун-гол, река Царицы.",
+   "narration_kk": "Содан кейін ол Хуанхэ өзеніне кіріп, суға батады. Моңғолдар бұл өзенді Хатун-гол, яғни Патшайым өзені деп атаған.",
+   "source": "Yule–Cordier, I, гл. 50, прим. 1"
+  },
+  {
+   "n": 37,
+   "chapter": "The Stories Grow",
+   "narration": "It is a wonderful tale. It gives the defeated their revenge. But a story four centuries late is a legend, not a witness.",
+   "image_prompt": "Golden crown half buried in wet river sand, water washing over it, early sun",
+   "motion_prompt": "A small wave covers the crown and pulls back.",
+   "narration_ru": "Сильный рассказ. В нём побеждённые отомстили. Но история, записанная через четыре века, это легенда, а не свидетель.",
+   "narration_kk": "Керемет хикая. Онда жеңілгендер кек қайтарады. Бірақ төрт ғасырдан кейін жазылған әңгіме – аңыз, куәгер емес.",
+   "source": ""
+  },
+  {
+   "n": 38,
+   "chapter": "The Lame Kulan",
+   "narration": "Now to the Kazakh steppe, to the hills of Ulytau. Because Genghis Khan's eldest son, Jochi, had died only months before him.",
+   "image_prompt": "Rolling golden steppe and rocky hills of Ulytau in central Kazakhstan at sunrise, a lone rider on the crest, huge sky",
+   "motion_prompt": "Slow drone glide toward the rider, grass moves in waves.",
+   "narration_ru": "Теперь в казахскую степь, к холмам Улытау. Ведь старший сын Чингисхана, Джучи, умер всего за несколько месяцев до отца.",
+   "narration_kk": "Енді қазақ даласына, Ұлытау баурайына барайық. Өйткені Шыңғыс ханның үлкен ұлы Жошы әкесінен бірнеше ай ғана бұрын қайтыс болған.",
+   "source": "Рашид ад-Дин; дату чаще дают 1227, иногда 1225"
+  },
+  {
+   "n": 39,
+   "chapter": "The Lame Kulan",
+   "narration": "The Persian historian Rashid al-Din tells a sad story. Father calls son. Son answers that he is ill. Then a traveller says he saw Jochi hunting.",
+   "image_prompt": "Dusty traveller kneeling before a shadowed throne in a felt palace, pointing toward the west, courtiers exchanging looks",
+   "motion_prompt": "The traveller points, the shadowed figure on the throne clenches his fist.",
+   "narration_ru": "Персидский историк Рашид ад-Дин рассказывает печальную историю. Отец зовёт сына. Сын отвечает, что болен. А потом путник говорит, что видел Джучи на охоте.",
+   "narration_kk": "Парсы тарихшысы Рашид ад-Дин мұңды оқиға айтады. Әкесі ұлын шақырады. Ұлы ауырып жатырмын дейді. Сосын бір жолаушы Жошыны аңда көрдім дейді.",
+   "source": "Рашид ад-Дин, рассказ о Джучи"
+  },
+  {
+   "n": 40,
+   "chapter": "The Lame Kulan",
+   "narration": "The khan is furious and prepares to march against his own son. Then the news arrives. Jochi had told the truth. He is dead.",
+   "image_prompt": "Old khan seen from behind alone in a vast tent, an army banner leaning behind him, a messenger bowed to the ground at the far entrance",
+   "motion_prompt": "The banner slowly slides and falls, the old man does not move.",
+   "narration_ru": "Хан в ярости и готовит поход на собственного сына. И тут приходит весть. Джучи сказал правду. Он умер.",
+   "narration_kk": "Хан қаһарланып, өз ұлына қарсы жорыққа дайындалады. Сол кезде хабар жетеді. Жошы шындықты айтқан екен. Ол қайтыс болыпты.",
+   "source": "Рашид ад-Дин, рассказ о Джучи"
+  },
+  {
+   "n": 41,
+   "chapter": "The Lame Kulan",
+   "narration": "The Kazakhs remember it differently. In their legend Jochi dies on a hunt, killed by a lame kulan. The same animal that frightened his father's horse.",
+   "image_prompt": "Powerful limping kulan stallion with a scarred leg facing a young Mongol prince on horseback in high golden grass, dust, tension",
+   "motion_prompt": "The stallion lowers its head and charges, the prince's horse turns.",
+   "narration_ru": "Казахи помнят это иначе. В их легенде Джучи гибнет на охоте от хромого кулана. От того же зверя, что напугал коня его отца.",
+   "narration_kk": "Қазақ мұны басқаша есте сақтаған. Аңызда Жошы аңда жүріп, ақсақ құланнан қаза табады. Әкесінің атын үркіткен де сол аң еді.",
+   "source": "Казахская легенда «Ақсақ құлан»"
+  },
+  {
+   "n": 42,
+   "chapter": "The Lame Kulan",
+   "narration": "Nobody dared to tell the khan. He had sworn to pour molten lead down the throat of anyone who brought him such news.",
+   "image_prompt": "Small iron pot of molten lead glowing over coals in a dark tent, frightened courtiers standing in the background out of focus",
+   "motion_prompt": "Molten metal shimmers, heat haze distorts the faces behind.",
+   "narration_ru": "Никто не смел сказать хану. Он поклялся залить расплавленным свинцом горло тому, кто принесёт такую весть.",
+   "narration_kk": "Ешкім ханға айтуға батпады. Мұндай хабар әкелгеннің көмейіне балқыған қорғасын құямын деп ант еткен еді.",
+   "source": "Легенда «Ақсақ құлан», варианты различаются"
+  },
+  {
+   "n": 43,
+   "chapter": "The Lame Kulan",
+   "narration": "So the musician Ketbuga said nothing. He played. In the strings the khan heard hooves, a chase, a fall. And he understood.",
+   "image_prompt": "Old steppe musician playing a simple two-stringed dombra by the fire inside a royal tent, eyes closed, intense emotion",
+   "motion_prompt": "Fingers strike the strings fast, fire flares, slow circle around him.",
+   "narration_ru": "И музыкант Кетбуга не сказал ни слова. Он играл. В звуке струн хан услышал топот, погоню, падение. И всё понял.",
+   "narration_kk": "Сонда күйші Кетбұқа бір сөз айтпады. Ол күй тартты. Хан ішектің үнінен тұяқ дүбірін, қуғынды, құлағанды естіді. Бәрін түсінді.",
+   "source": "Легенда «Ақсақ құлан»; Кетбұқа"
+  },
+  {
+   "n": 44,
+   "chapter": "The Lame Kulan",
+   "narration": "The dombra spoke, not the man. So the lead was poured into the dombra. That melody, Aqsaq Qulan, is still played today.",
+   "image_prompt": "Glowing molten metal being poured into the sound hole of a wooden dombra lying on stone, smoke curling, dark background",
+   "motion_prompt": "Bright metal flows, smoke rises, the strings snap one by one.",
+   "narration_ru": "Говорила домбра, а не человек. Поэтому свинец залили в домбру. Этот кюй, «Ақсақ құлан», играют до сих пор.",
+   "narration_kk": "Сөйлеген адам емес, домбыра болды. Сондықтан қорғасынды домбыраға құйды. «Ақсақ құлан» күйі бүгінге дейін тартылады.",
+   "source": "Легенда «Ақсақ құлан»"
+  },
+  {
+   "n": 45,
+   "chapter": "The Lame Kulan",
+   "narration": "A mausoleum near Ulytau bears Jochi's name. But a study published in 2026 dated the man buried there: he died after 1300.",
+   "image_prompt": "Medieval brick mausoleum with a turquoise dome standing alone in the Kazakh steppe, late afternoon light, long shadow",
+   "motion_prompt": "Slow orbit around the mausoleum, clouds move behind the dome.",
+   "narration_ru": "Мавзолей у Улытау носит имя Джучи. Но исследование 2026 года датировало похороненного там мужчину: он умер после 1300 года.",
+   "narration_kk": "Ұлытау маңындағы кесене Жошының атымен аталады. Бірақ 2026 жылы жарияланған зерттеу онда жатқан адамның 1300 жылдан кейін қайтыс болғанын көрсетті.",
+   "source": "PNAS, февраль 2026, по Live Science и Archaeology Magazine"
+  },
+  {
+   "n": 46,
+   "chapter": "The Lame Kulan",
+   "narration": "Two hunts. Two falls. One animal. Perhaps it is chance. Or perhaps the steppe wove the deaths of father and son into one song.",
+   "image_prompt": "Two riderless horses standing side by side on a ridge at dusk, a distant herd of kulans crossing the plain below",
+   "motion_prompt": "The horses turn their heads together toward the running herd.",
+   "narration_ru": "Две охоты. Два падения. Один зверь. Может быть, совпадение. А может, степь сплела смерть отца и сына в одну песню.",
+   "narration_kk": "Екі аң аулау. Екі құлау. Бір аң. Мүмкін, кездейсоқтық. Мүмкін, дала әке мен баланың өлімін бір күйге тоғыстырған шығар.",
+   "source": "Наше предположение, сказано с «perhaps»"
+  },
+  {
+   "n": 47,
+   "chapter": "The Road Home",
+   "narration": "The khan had to go home to Mongolia, across the Gobi. And the secret travelled with him.",
+   "image_prompt": "Large covered wooden cart drawn by many oxen crossing Gobi dunes, silent riders with lowered banners on both sides, wind and sand",
+   "motion_prompt": "The caravan moves slowly left to right, sand blows across the frame.",
+   "narration_ru": "Хана нужно было везти домой, в Монголию, через Гоби. И тайна ехала вместе с ним.",
+   "narration_kk": "Ханды Гоби арқылы үйіне, Моңғолияға жеткізу керек болды. Құпия да онымен бірге жол тартты.",
+   "source": "Рашид ад-Дин; Саган Сэчэн"
+  },
+  {
+   "n": 48,
+   "chapter": "The Road Home",
+   "narration": "Marco Polo says a dead khan's escort killed everyone on the road, saying: \"Go and wait upon your Lord in the other world!\"",
+   "image_prompt": "Line of dark armoured riders appearing on a desert road in front of a small frightened caravan, dust, swords still sheathed, tense wide shot",
+   "motion_prompt": "The riders stop, one hand moves to a sword hilt, wind drops.",
+   "narration_ru": "Марко Поло пишет, что стража мёртвого хана убивала всех встречных со словами: «Ступайте служить вашему господину на том свете!»",
+   "narration_kk": "Марко Поло өлген ханның күзеті жолда кездескеннің бәрін өлтіріп, былай деген дейді: «Барыңдар, о дүниеде иелеріңе қызмет етіңдер!»",
+   "source": "ЦИТАТА: Marco Polo, I, 51, tr. H. Yule. RU и KK: перевод наш",
+   "cite": {
+    "text": "Go and wait upon your Lord in the other world",
+    "author": "Marco Polo",
+    "work": "The Book of Ser Marco Polo",
+    "place": "I, 51",
+    "translator": "H. Yule, 1903",
+    "url": "https://www.gutenberg.org/cache/epub/10636/pg10636.txt",
+    "ok": {
+     "fp": "c6afff509243",
+     "how": "hand",
+     "note": "Claude, 30.12.2026: совпало слово в слово с текстом Project Gutenberg (копия GITenberg на GitHub)"
+    }
+   },
+   "map": {
+    "share": 0.55,
+    "image": "048",
+    "kind": "quote",
+    "text": "Go and wait upon your Lord in the other world",
+    "author": "MARCO POLO",
+    "source": "The Book of Ser Marco Polo, I, 51"
+   },
+   "pause": 1.2
+  },
+  {
+   "n": 49,
+   "chapter": "The Road Home",
+   "narration": "A later chronicle keeps the lament sung over the cart. \"In times which are gone thou didst swoop like a falcon before us.\"",
+   "image_prompt": "Old grey-bearded Mongol warrior walking beside the funeral cart, one hand on the wood, singing, tears on a weathered face, falcon in the sky",
+   "motion_prompt": "He sings while walking, the falcon circles above, slow tracking shot.",
+   "narration_ru": "Поздняя летопись сохранила плач, который пели над повозкой. «В былые времена ты мчался перед нами, как сокол».",
+   "narration_kk": "Кейінгі шежіре арба үстінде айтылған жоқтауды сақтап қалған. «Өткен замандарда сен біздің алдымызда сұңқардай самғаушы едің».",
+   "source": "ЦИТАТА: Саган Сэчэн, 1662, по J. Curtin, The Mongols, 1908. RU и KK: перевод наш",
+   "cite": {
+    "text": "In times which are gone thou didst swoop like a falcon before us",
+    "author": "Sagang Sechen",
+    "work": "chronicle of 1662, in J. Curtin, The Mongols: A History, 1908",
+    "place": "ch. VIII",
+    "translator": "J. Curtin, 1908",
+    "url": "https://www.gutenberg.org/cache/epub/72183/pg72183.txt",
+    "ok": {
+     "fp": "5ee4ae2a36c3",
+     "how": "hand",
+     "note": "Claude, 30.12.2026: совпало слово в слово с текстом Project Gutenberg (копия GITenberg на GitHub)"
+    }
+   },
+   "map": {
+    "share": 0.55,
+    "image": "049",
+    "kind": "quote",
+    "text": "In times which are gone thou didst swoop like a falcon before us",
+    "author": "SAGANG SECHEN",
+    "source": "chronicle of 1662, in J. Curtin, The Mongols: A History, 1908, ch. VIII"
+   },
+   "pause": 1.2
+  },
+  {
+   "n": 50,
+   "chapter": "The Road Home",
+   "narration": "Rashid al-Din says the khan had chosen the place himself, under a lone tree he once met on a hunt. Then a forest grew, and the tree was lost.",
+   "image_prompt": "One majestic lone larch on a green Mongolian hillside, a resting rider beneath it seen from far away, soft evening light",
+   "motion_prompt": "Time-lapse feel: young trees rise around the lone larch until it disappears.",
+   "narration_ru": "Рашид ад-Дин пишет, что место хан выбрал сам, под одиноким деревом, которое увидел на охоте. Потом вырос лес, и дерево затерялось.",
+   "narration_kk": "Рашид ад-Дин хан орынды өзі таңдаған дейді: бірде аңда көрген жалғыз ағаштың түбі. Кейін орман өсіп, ол ағаш жоғалып кетті.",
+   "source": "Рашид ад-Дин, по Yule–Cordier, I, гл. 51, прим. 3"
+  },
+  {
+   "n": 51,
+   "chapter": "The Road Home",
+   "narration": "Later writers add that horses trampled the khans' graves flat. And a camel calf was killed there, so that its mother could find the place again.",
+   "image_prompt": "Mother camel standing alone in an empty grassy valley, head raised, calling, mist and mountains behind",
+   "motion_prompt": "The camel calls and walks slowly forward, mist closes behind her.",
+   "narration_ru": "Поздние авторы добавляют: могилы ханов затаптывали табунами. И убивали там верблюжонка, чтобы его мать потом могла найти место.",
+   "narration_kk": "Кейінгі жазушылар қосады: хандардың қабірін жылқымен таптап тегістеген. Енесі сол жерді қайта тапсын деп, бір ботаны да сол жерде құрбан қылған.",
+   "source": "«Цаомуцзы» и «Юань ши», по Yule–Cordier, I, гл. 51, прим. 3"
+  },
+  {
+   "n": 52,
+   "chapter": "The Road Home",
+   "narration": "Today the sacred mountain Burkhan Khaldun is closed to excavation. The great mausoleum in Ordos holds no body. The grave has never been found.",
+   "image_prompt": "Forested sacred mountain Burkhan Khaldun above a winding river, low clouds, a stone ovoo cairn with blue silk scarves in the foreground",
+   "motion_prompt": "Blue scarves flutter, clouds uncover and hide the summit.",
+   "narration_ru": "Сегодня на священной горе Бурхан-Халдун запрещены раскопки. В большом мавзолее в Ордосе тела нет. Могилу так и не нашли.",
+   "narration_kk": "Бүгінде қасиетті Бурхан-Халдун тауында қазба жүргізуге тыйым салынған. Ордостағы үлкен кесенеде мүрде жоқ. Қабір әлі табылған жоқ.",
+   "source": "Burial place of Genghis Khan, Ikh Khorig (обзорные статьи)"
+  },
+  {
+   "n": 53,
+   "chapter": "The Answer",
+   "narration": "So, how did he die? Put the legends aside, and the Chinese and Persian histories agree. An illness, during the Tangut war, in the summer of 1227.",
+   "image_prompt": "The same old manuscripts now lying open side by side on the table, Chinese and Persian books in the light, others in shadow",
+   "motion_prompt": "Light settles on two open books while the others fall into shadow.",
+   "narration_ru": "Так как же он умер? Если отложить легенды, китайские и персидские историки сходятся. От болезни, во время войны с тангутами, летом 1227 года.",
+   "narration_kk": "Сонымен, ол қалай өлді? Аңыздарды шетке қойсақ, қытай мен парсы тарихшылары бір пікірде. Аурудан, тангуттармен соғыс кезінде, 1227 жылдың жазында.",
+   "source": "«Юань ши»; Джувейни; Рашид ад-Дин; Yule–Cordier: «agree in speaking of his death as natural»"
+  },
+  {
+   "n": 54,
+   "chapter": "The Answer",
+   "narration": "In 2021 a team of researchers looked again at the eight days and at the sickness in the camp. Their best explanation was plague.",
+   "image_prompt": "Empty sick tent in a Mongol camp at grey dawn, abandoned bowls and a covered lamp, a healer with a cloth over his face leaving",
+   "motion_prompt": "The healer walks away, the tent flap swings in the wind.",
+   "narration_ru": "В 2021 году группа учёных снова изучила эти восемь дней и болезнь в лагере. Самым вероятным объяснением они назвали чуму.",
+   "narration_kk": "2021 жылы бір топ ғалым сол сегіз күнді және қостағы ауруды қайта зерттеді. Ең ықтимал себеп деп олар обаны атады.",
+   "source": "You, Galassi, Varotto, Henneberg, IJID 104 (2021), 347–348"
+  },
+  {
+   "n": 55,
+   "chapter": "The Answer",
+   "narration": "It is only a hypothesis. Without a body there is no proof. The old fall may have weakened him. We simply do not know.",
+   "image_prompt": "Reddish-grey horse without a rider standing in falling snow, saddle empty, looking back",
+   "motion_prompt": "Snow falls slowly, the horse turns its head toward the camera.",
+   "narration_ru": "Это только гипотеза. Без тела нет доказательств. Возможно, старое падение его ослабило. Мы просто не знаем.",
+   "narration_kk": "Бұл – тек болжам. Мүрде болмаса, дәлел де жоқ. Бәлкім, баяғы құлау оны әлсіреткен шығар. Біз жай ғана білмейміз.",
+   "source": "IJID, 2021: авторы сами пишут, что доказать пока нельзя"
+  },
+  {
+   "n": 56,
+   "chapter": "The Answer",
+   "narration": "And maybe that is the real answer. His last order was to hide his death. Eight centuries later, the order still holds.",
+   "image_prompt": "Guard in Mongol armour standing alone with a spear on an endless empty steppe at dusk, no tent behind him, only grass",
+   "motion_prompt": "Slow pull back until the guard is a tiny figure under a huge sky.",
+   "narration_ru": "И, может быть, это и есть настоящий ответ. Его последний приказ был скрыть смерть. Прошло восемь веков, а приказ всё ещё действует.",
+   "narration_kk": "Мүмкін, шынайы жауап осы шығар. Оның соңғы бұйрығы өлімін жасыру еді. Сегіз ғасыр өтті, бұйрық әлі күшінде.",
+   "source": ""
+  },
+  {
+   "n": 57,
+   "chapter": "The Answer",
+   "narration": "But one thing could not be hidden. Jochi's sons already held the western steppe. And one of them, Batu, would soon ride for Europe.",
+   "image_prompt": "Young Mongol prince on a black horse at the head of a huge army, looking west into a red sunset, banners with horse tails",
+   "motion_prompt": "The army starts to move, dust turns gold, camera rises over the banners.",
+   "narration_ru": "Но одного скрыть было нельзя. Сыновья Джучи уже владели западной степью. И один из них, Бату, скоро поведёт войско на Европу.",
+   "narration_kk": "Бірақ бір нәрсені жасыру мүмкін емес еді. Жошының ұлдары батыс даланы билеп отырды. Солардың бірі Бату көп ұзамай Еуропаға аттанады.",
+   "source": "Анонс следующего выпуска: западный поход Бату, 1236–1242"
+  }
+ ],
+ "minutes": 10
+}
