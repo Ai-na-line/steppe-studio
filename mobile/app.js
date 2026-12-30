@@ -9,7 +9,7 @@ const usd = n => "$" + Number(n || 0).toFixed(2);
 const pad = n => String(n).padStart(3, "0");
 const plural = (n, a, b, c) => n + " " + (n % 10 == 1 && n % 100 != 11 ? a : n % 10 > 1 && n % 10 < 5 && (n % 100 < 10 || n % 100 > 20) ? b : c);
 
-let CFG = null, P = null, LIST = null, tab = "now", onlyBad = false, logOpen = false, timer = 0, seq = 0, drawn = "", TUBE = null, pubLang = "", parts = {};
+let CFG = null, P = null, LIST = null, tab = "now", onlyBad = false, scriptEn = false, logOpen = false, timer = 0, seq = 0, drawn = "", TUBE = null, pubLang = "", parts = {};
 
 class Offline extends Error {}
 class Locked extends Error {}
@@ -33,7 +33,8 @@ function toast(text) {      // popover показывает сообщение �
 function fail(e) { if (e instanceof Locked) login(); else toast(e.message); }
 
 /* ---------- данные проекта ---------- */
-const shotsOf = c => [{beat: ""}, ...(c.shots || [])].map((h, i) => ({beat: h.beat, n: c.n, i, key: i ? `${pad(c.n)}_${i + 1}` : pad(c.n), text: c.narration}));
+const ruText = c => ((P.ru || {}).lines || {})[c.n] || "";     // русский текст сцены: по нему человек читает и утверждает
+const shotsOf = c => [{beat: ""}, ...(c.shots || [])].map((h, i) => ({beat: h.beat, n: c.n, i, key: i ? `${pad(c.n)}_${i + 1}` : pad(c.n), text: ruText(c) || c.narration}));
 const allShots = () => P.script ? P.script.scenes.flatMap(shotsOf) : [];
 const busy = () => (P.running || []).length > 0 || (P.autopilot || {}).state == "running";
 const badFrames = () => Object.entries(P.frames || {}).filter(([, r]) => r.bad && !r.accepted).map(([k]) => k);
@@ -82,7 +83,7 @@ function part(sel, html) {      // обновить только изменив�
   if (x) box.querySelector(".covers")?.scrollTo(x, 0);
 }
 function draw() {
-  const state = JSON.stringify([tab, onlyBad, P || LIST, TUBE, pubLang, pushOn]);
+  const state = JSON.stringify([tab, onlyBad, scriptEn, P || LIST, TUBE, pubLang, pushOn]);
   if (state == drawn) return;
   const same = drawn && P && tab == "video" && $("#films");
   drawn = state;
@@ -149,14 +150,15 @@ function approveBox(what, text) {
   if (P.approval[what]) return `<p class="ok">${what == "script" ? "Сценарий утверждён" : "Кадры утверждены"}</p>`;
   return `<button class="wide" data-do="approve" data-v="${what}">${text}</button>`;
 }
+// scriptEn: показать английский текст диктора вместо русского
 function vScript() {
-  const s = P.script;
+  const s = P.script, ru = P.ru || {lines: {}, chapters: {}, edited: []}, has = Object.keys(ru.lines).length > 0, inRu = has && !scriptEn;
   if (!s) return `<h2>Сценария ещё нет</h2><p class="mute">Он появится здесь, когда команда его напишет.</p>`;
   const rv = P.review, bad = P.fact_problems || [], ids = new Set(bad.map(b => b.id).filter(Boolean)), claims = ((P.facts || {}).claims || []).filter(c => ids.has(c.id));
   const unseen = [...new Set(bad.filter(b => b.why == "не проверена").map(b => b.n))], cites = [...new Set(bad.filter(b => b.cite).map(b => b.n))], fixes = Object.keys((P.facts || {}).fixes || {}).filter(n => claims.some(c => c.n == n));
   const dis = busy() ? "disabled" : "";
   let ch = "";
-  return `<h2>${esc(s.title)}</h2>${s.title_ru ? `<p class="mute">${esc(s.title_ru)}</p>` : ""}
+  return `<h2>${esc(s.title_ru || s.title)}</h2>${s.title_ru ? `<p class="mute">${esc(s.title)}</p>` : ""}
   <p class="mute">${plural(s.scenes.length, "сцена", "сцены", "сцен")}, около ${Math.max(1, Math.round((s.est_seconds || 0) / 60))} мин${rv ? `. Оценка редактора ${esc(rv.score)} из 10` : ""}</p>
   ${rv && rv.verdict ? `<p>${esc(rv.verdict)}</p>` : ""}
   ${bad.length && P.fact_gate ? `<h2>Факты требуют внимания</h2>
@@ -164,7 +166,9 @@ function vScript() {
     ${cites.length ? `<p>Цитаты в сценах ${cites.join(", ")} сверяются на компьютере.</p>` : ""}
     ${fixes.length ? `<button class="wide" data-do="fix" ${dis}>Исправить по источникам</button>` : ""}
     ${claims.map(c => `<div class="fact"><p><span class="err">${VERDICT[c.verdict] || esc(c.verdict)}</span>, сцена ${c.n}: ${esc(c.claim)}</p><div class="mute">${esc(c.note)}</div><button class="text" data-do="source" data-v="${esc(c.id)}" ${dis}>У меня есть источник</button></div>`).join("")}` : ""}
-  ${s.scenes.map(c => `${c.chapter && c.chapter != ch ? `<p class="chapter">${esc(ch = c.chapter)}</p>` : ""}<div class="scene"><b>${c.n}</b><p>${esc(c.narration)}</p>${c.cite ? "<span></span>" : `<button class="icon" data-do="edit" data-v="${c.n}" aria-label="Изменить сцену ${c.n}" ${dis}>${svg("M4 20l1-5L16 4l4 4L9 19z")}</button>`}</div>`).join("")}
+  ${has ? `<div class="seg"><button data-do="scriptLang" data-v="" aria-pressed="${inRu}">По-русски</button><button data-do="scriptLang" data-v="1" aria-pressed="${!inRu}">English</button></div>
+    <p class="mute">${inRu ? "Читайте и правьте на русском. После утверждения студия перенесёт ваши правки в английский текст." : "Этот текст прочитает диктор."}</p>` : `<p class="mute">Русского текста пока нет, он появится, когда сценарий будет ждать утверждения.</p>`}
+  ${s.scenes.map(c => `${c.chapter && c.chapter != ch ? `<p class="chapter">${esc((ch = c.chapter, inRu && ru.chapters[ch] || ch))}</p>` : ""}<div class="scene"><b>${c.n}</b><p>${esc(inRu && ruText(c) || c.narration)}${ru.edited.includes(c.n) ? `<span class="mute"><br>${inRu ? "Ваша правка" : "Здесь есть ваша русская правка, перевод будет после утверждения"}</span>` : ""}</p>${c.cite ? "<span></span>" : `<button class="icon" data-do="edit" data-v="${c.n}" aria-label="Изменить сцену ${c.n}" ${dis}>${svg("M4 20l1-5L16 4l4 4L9 19z")}</button>`}</div>`).join("")}
   <div class="row">${approveBox("script", "Утвердить сценарий")}</div>`;
 }
 
@@ -336,7 +340,7 @@ function launch() {
   sheet(`<h2>Запуск команды</h2><p class="mute">Готовые этапы команда пропустит.</p>
   ${P.script ? "" : `<label>Длина, минут<input name="minutes" type="number" inputmode="numeric" min="2" max="30" value="${o.minutes || 8}" required></label>`}
   <label>Планов на сцену<input name="shots" type="number" inputmode="numeric" min="1" max="5" value="${o.shots || 3}" required></label>
-  <p class="mute">Языки</p>${Object.entries(CFG.voices).map(([k, v]) => `<label class="check"><input type="checkbox" name="langs" value="${k}" ${langs.includes(k) ? "checked" : ""}>${esc(v)}</label>`).join("")}
+  <p class="mute">Языки озвучки. Для автодубляжа YouTube оставьте один английский</p>${Object.entries(CFG.voices).map(([k, v]) => `<label class="check"><input type="checkbox" name="langs" value="${k}" ${langs.includes(k) ? "checked" : ""}>${esc(v)}</label>`).join("")}
   <p class="mute">Решения</p><label class="check"><input type="checkbox" name="approve" ${o.approve === false ? "" : "checked"}>Ждать, пока я утвержу сценарий и кадры</label>
   ${paid ? `<label class="check"><input type="checkbox" name="paid" ${o.paid ? "checked" : ""}>Разрешить платные кадры, около ${usd(CFG.image_usd)} за кадр</label>
   <label>Предел расходов на весь ролик, $<input name="max" type="number" inputmode="decimal" min="0" max="200" step="0.5" value="${o.max_usd ?? 5}" required></label>` : ""}${foot("Запустить")}`, async f => {
@@ -351,7 +355,14 @@ const go = t => { location.hash = `${P.id}/${t}`; };
 const post = async (path, body) => { await api(`projects/${P.id}/${path}`, "POST", body || {}); await load(); };
 
 function editScene(n) {
-  const sc = P.script.scenes.find(c => c.n == n), was = sc.narration, id = P.id;
+  const sc = P.script.scenes.find(c => c.n == n), was = sc.narration, id = P.id, ru = scriptEn ? "" : ruText(sc);
+  if (ru) return sheet(`<h2>Сцена ${n}</h2><label>Текст на русском<textarea name="t" maxlength="1000" required>${esc(ru)}</textarea></label><p class="mute">На английский студия переведёт это после утверждения сценария.</p>${foot("Сохранить")}`, async f => {
+    const t = f.get("t").trim();
+    if (!t) { toast("Текст сцены не может быть пустым"); return false; }
+    if (t == ru) return;
+    await api(`projects/${id}/ru/${n}`, "PUT", {text: t, was});
+    await load();
+  });
   sheet(`<h2>Сцена ${n}</h2><label>Что читает диктор<textarea name="t" required>${esc(was)}</textarea></label><p class="mute">Кадр и озвучка этой сцены при необходимости обновятся при следующем запуске.</p>${foot("Сохранить")}`, async f => {
     const t = f.get("t").trim();
     if (!t) { toast("Текст сцены не может быть пустым"); return false; }
@@ -450,7 +461,7 @@ const DO = {
   },
   facts: () => post("facts"), fix: () => ask("Исправить реплики?", "Команда заменит неточные реплики исправленными по источникам.", "Исправить", () => post("facts/fix")),
   source: id => sheet(`<h2>Ваш источник</h2><label>Книга, статья или ссылка<input name="s" minlength="3" maxlength="300" required></label>${foot("Принять факт")}`, f => post("facts/accept", {id, source: f.get("s").trim()})),
-  edit: editScene, view, filter: v => { onlyBad = !!v; draw(); },
+  edit: editScene, scriptLang: v => { scriptEn = !!v; draw(); }, view, filter: v => { onlyBad = !!v; draw(); },
   accept: k => post(`frames/${k}/accept`),
   redraw: k => ask("Перерисовать кадр?", CFG.image_usd ? `Это платно, около ${usd(CFG.image_usd)}. Прежний кадр будет заменён.` : "Прежний кадр будет заменён.", "Перерисовать", () => post(`shots/${k}/image`)),
   remove: () => ask("Удалить ролик?", `«${esc(P.name)}» удалится вместе с кадрами, озвучкой и видео. Вернуть его нельзя.`, "Удалить", async () => { await api("projects/" + P.id, "DELETE"); location.hash = ""; }),

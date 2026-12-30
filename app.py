@@ -33,7 +33,7 @@ from studio import cite, cover, cut, facts, feed, helpers, llm, maps, mobile, mo
 from studio import inbox as mail
 from studio.llm import GEMINI_KEY, post_retry
 
-VERSION = "5.15.3"
+VERSION = "5.16.0"
 BASE = Path(__file__).parent
 ROOT_DATA = Path(os.getenv("DATA_DIR", BASE / "data"))
 DATA = ROOT_DATA / "projects"
@@ -364,6 +364,9 @@ async def take_scripts():
                     pid = create_project(NewProject(name=title[:120], query=str(s.get("title") or title)[:200]))["id"]
                     made = True
                 put_script(pid, s)      # переводы из файла сохраняются, но ролик собираем один, английский
+                langs = [x for x in s.get("langs") or [] if x in VOICES]        # другие языки озвучки: только если они названы в файле
+                if langs and not made:
+                    mutate(pid, lambda p: p.get("auto") and p["auto"].update(langs=langs))
             except Exception as e:
                 why = str(e)
         known[name] = {"sha": sha, "pid": pid, "why": why}
@@ -372,7 +375,7 @@ async def take_scripts():
             print(f"сценарий {name} не принят: {why}", flush=True)
             notify(("Сценарий не принят", f"{name}: {why}", "/m/"), "inbox")
         elif made:
-            auto = AutoReq(langs=["en"], paid=False, approve=True).model_dump()
+            auto = AutoReq(langs=langs or ["en"], paid=False, approve=True).model_dump()
             mutate(pid, lambda p: p.update(auto=auto, auto_tries=0, autopilot={"state": "running", "msg": "запуск", "t": time.time()}))
             launch(None, pid, "", run_autopilot, AutoReq(**auto), key="autopilot")
 
@@ -972,8 +975,9 @@ def fix_facts(pid: str) -> int:
         fx = (p.get("facts") or {}).get("fixes") or {}
         bad = {x["n"] for x in facts.problems(p["script"], p.get("facts"))}
         p["script_draft"] = json.loads(json.dumps(p["script"]))
+        mine = ru_edits(p)
         for sc in p["script"]["scenes"]:
-            if sc["n"] in bad and fx.get(str(sc["n"])) and not sc.get("cite"):
+            if sc["n"] in bad and fx.get(str(sc["n"])) and not sc.get("cite") and sc["n"] not in mine:
                 sc["narration"] = fx[str(sc["n"])]
                 done.append(sc["n"])
         p["script"] = smart.normalize_script(p["script"])
@@ -1384,6 +1388,78 @@ async def translate_lines(pid: str, lang: str, lines: list[str], stage: str = "v
     return [cache[smart.fp(ln)] for ln in lines]
 
 
+# ---------- сценарий на русском: человек читает, правит и утверждает его, диктору идёт английский ----------
+def ru_edits(p: dict) -> dict[int, str]:
+    """Русские правки, которых ещё нет в английском тексте. Правка привязана к английской реплике:
+    если ту с тех пор заменили, правка устарела и не действует."""
+    e = p.get("ru_edit") or {}
+    return {sc["n"]: e[k] for sc in (p.get("script") or {}).get("scenes", []) if (k := smart.fp(sc["narration"])) in e}
+
+
+def ru_view(p: dict) -> dict:
+    """Русский текст для чтения: реплики, названия глав и номера сцен, чью правку ещё предстоит перевести."""
+    if not p.get("script"):
+        return {"lines": {}, "chapters": {}, "edited": []}
+    cache, mine, scenes = (p.get("tcache") or {}).get("ru", {}), ru_edits(p), p["script"]["scenes"]
+    return {"lines": {str(sc["n"]): t for sc in scenes if (t := mine.get(sc["n"]) or cache.get(smart.fp(sc["narration"])))},
+            "chapters": {sc["chapter"]: t for sc in scenes if (t := cache.get(smart.fp(sc["chapter"])))}, "edited": sorted(mine)}
+
+
+def ru_lines(p: dict) -> list[str]:
+    return list(dict.fromkeys(sc[k] for k in ("narration", "chapter") for sc in p["script"]["scenes"]))
+
+
+async def to_russian(pid: str):
+    """Готовит русский текст к чтению. Не вышло — не беда: человек увидит английский, работа не встанет."""
+    p = load(pid)
+    was, lines = p["status"]["script"], ru_lines(p)
+    try:
+        await translate_lines(pid, "ru", lines, "script")
+    except Exception as e:
+        log(pid, f"Русский текст сценария не готов: {e or type(e).__name__}")
+    mutate(pid, lambda p: p["status"].update(script=was))
+
+
+async def to_english(pid: str):
+    """Переносит русские правки в английский текст диктора. Утверждение человека остаётся в силе: смысл он уже одобрил."""
+    p = load(pid)
+    mine = ru_edits(p)
+    if not mine:
+        return
+    ok, was, cache = approved(p, "script"), p["status"]["script"], (p.get("tcache") or {}).get("ru", {})
+    items = [{"english": sc["narration"], "was": cache.get(smart.fp(sc["narration"]), ""), "now": mine[sc["n"]]}
+             for sc in p["script"]["scenes"] if sc["n"] in mine]
+    new = []
+    try:
+        for k in range(0, len(items), 20):
+            part = items[k:k + 20]
+            set_status(pid, "script", "running", f"Перевод правок на английский: {k}/{len(items)}")
+            data, meta = await llm.ask_json("translate", smart.TO_ENGLISH_PROMPT.format(count=len(part), items=json.dumps(part, ensure_ascii=False)),
+                                            smart.TRANSLATE_SCHEMA, on_switch=lambda m: log(pid, m))
+            track(pid, "перевод правок на английский", meta)
+            got = [str(x).strip() for x in data["lines"]]
+            if len(got) != len(part) or not all(got):
+                raise RuntimeError("модель вернула не все реплики перевода, запустите ещё раз")
+            new += got
+    finally:
+        mutate(pid, lambda p: p["status"].update(script=was))
+    pairs = {x["english"]: (t, x["now"]) for x, t in zip(items, new)}
+
+    def f(p):
+        for sc in p["script"]["scenes"]:
+            if sc["n"] in mine and sc["narration"] in pairs:
+                sc["narration"], ru = pairs[sc["narration"]]
+                p.setdefault("tcache", {}).setdefault("ru", {})[smart.fp(sc["narration"])] = ru
+        p["script"] = smart.normalize_script(p["script"])
+        p.pop("ru_edit", None)
+        if p.get("review"):
+            p["review"]["stale"] = True
+        if ok:
+            p.setdefault("approved", {})["script"] = approval_fp(p, "script")
+    mutate(pid, f)
+    log(pid, f"Правки переведены на английский: сцены {sorted(mine)}")
+
+
 async def tts(text: str, voice: str, out: Path, tries: int = 3):
     for a in range(tries):
         try:
@@ -1399,10 +1475,9 @@ async def tts(text: str, voice: str, out: Path, tries: int = 3):
 
 async def run_voice(pid: str, langs: list):
     d = pdir(pid)
-    p = load(pid)
-    scenes = p["script"]["scenes"]
-    en = [s["narration"] for s in scenes]
     try:
+        await to_english(pid)       # озвучка с компьютера: русские правки ещё могли остаться непереведёнными
+        en = [s["narration"] for s in load(pid)["script"]["scenes"]]
         for lang in langs:
             set_status(pid, "voice", "running", f"Озвучка: {VOICES[lang][0]}")
             lines = en if lang == "en" else await translate_lines(pid, lang, en)
@@ -1811,6 +1886,8 @@ def approval_fp(p: dict, what: str) -> str:
     s = p["script"]
     if what == "script":
         data = [s.get("title"), s.get("hook"), [sc["narration"] for sc in s["scenes"]]]
+        if mine := ru_edits(p):
+            data.append(sorted(mine.items()))
     else:
         d = DATA / p["id"] / "images"
         data = [[k, quality.stamp(d / f"{k}.png")] for k in drawn_keys(p)]
@@ -1849,6 +1926,12 @@ async def run_autopilot(pid: str, o: AutoReq):
     def failed(stage):
         return load(pid)["status"][stage]["state"] == "error"
 
+    async def russian():        # человек читает сценарий на русском
+        p = load(pid)
+        if any(smart.fp(x) not in (p.get("tcache") or {}).get("ru", {}) for x in ru_lines(p)):
+            step("перевожу сценарий на русский, чтобы вы прочитали")
+            await to_russian(pid)
+
     try:
         p = load(pid)
         if not p.get("video") and not p.get("script"):
@@ -1883,6 +1966,12 @@ async def run_autopilot(pid: str, o: AutoReq):
             if failed("script"):        # карты — украшение: ролик соберётся и без них
                 set_status(pid, "script", "done", "карты не получились, продолжаю без них")
                 log(pid, "Автопилот: карты не получились, продолжаю без них. Добавить можно кнопкой «Придумать карты и вставки»")
+        p = load(pid)
+        if ru_edits(p):
+            if o.approve and not approved(p, "script"):
+                return step("ждёт вас: прочитайте и утвердите сценарий", "waiting", "script")
+            step("перевожу ваши правки на английский")
+            await to_english(pid)
         if FACT_GATE:
             for k in range(3):
                 step("сверяю факты с источниками" + (f", круг {k + 1}" if k else ""))
@@ -1894,9 +1983,12 @@ async def run_autopilot(pid: str, o: AutoReq):
                 if not bad or k == 2 or not fix_facts(pid):
                     break
             if bad:
+                if o.approve:
+                    await russian()
                 return step(f"ждёт вас: факты в сценах {bad[:12]} не подтвердились источниками", "waiting", "facts")
         p = load(pid)
         if o.approve and not approved(p, "script"):
+            await russian()
             return step("ждёт вас: прочитайте и утвердите сценарий", "waiting", "script")
         d = DATA / pid
         missing = missing_images(p)
@@ -2137,7 +2229,9 @@ def get_project(pid: str):
     p["stale_voice"] = {l: voice_fresh(p, l) for l in p["audio_langs"] if l in VOICES} if p.get("script") else {}
     p["spent_usd"] = round(sum(c.get("usd", 0) for c in p.get("costs", [])), 2)
     p["running"] = sorted(k for (i, k) in ACTIVE if i == pid)
+    p["ru"] = ru_view(p)
     p.pop("tcache", None)
+    p.pop("ru_edit", None)
     return p
 
 
@@ -2218,6 +2312,38 @@ def edit_script(pid: str, req: ScriptEdit):
     mutate(pid, f)
     log(pid, "Сценарий отредактирован вручную (изменённые кадры и реплики будут переделаны)")
     return {"ok": True, "warnings": s["warnings"]}
+
+
+class RuEdit(BaseModel):
+    text: str = Field(min_length=1, max_length=1000)
+    was: str = Field(max_length=2000)       # английская реплика, которую видел человек: защита от правки поверх чужой
+
+
+@app.put("/api/projects/{pid}/ru/{n}")
+def edit_russian(pid: str, n: int, req: RuEdit):
+    """Правка сцены на русском. В английский текст попадёт после утверждения сценария."""
+    if any(i == pid for i, _ in ACTIVE):
+        raise HTTPException(409, "В проекте идёт работа — дождитесь окончания")
+    text = " ".join(req.text.split())
+    if not text:
+        raise HTTPException(400, "Текст сцены не может быть пустым")
+
+    def f(p):
+        sc = next((x for x in (p.get("script") or {}).get("scenes", []) if x["n"] == n), None)
+        if not sc:
+            raise HTTPException(404, "Нет такой сцены")
+        if sc["narration"] != req.was:
+            raise HTTPException(409, "Сцену уже изменили на другом устройстве. Скопируйте свой текст, закройте окно и откройте сцену снова.")
+        if sc.get("cite"):
+            raise HTTPException(400, "В этой сцене дословная цитата, она меняется в полной версии")
+        k, e = smart.fp(sc["narration"]), p.setdefault("ru_edit", {})
+        if (p.get("tcache") or {}).get("ru", {}).get(k) == text:
+            e.pop(k, None)          # вернули как было
+        else:
+            e[k] = text
+    mutate(pid, f)
+    log(pid, f"Сцена {n}: правка на русском")
+    return {"ok": True}
 
 
 def put_script(pid: str, script: dict) -> dict:

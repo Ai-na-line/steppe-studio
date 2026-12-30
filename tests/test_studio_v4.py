@@ -137,7 +137,7 @@ async def fake_ask(task, prompt, schema, parts=None, on_switch=None):
         data = {"frames": [{"key": k, "seen": "кадр", "problems": [], "fix": ""} for k in frame_keys(prompt)]}
     elif task == "translate":
         src = json.loads(prompt.split("ВХОД:\n", 1)[1])
-        data = {"lines": [f"RU {x}" for x in src]}
+        data = {"lines": [f"EN {x['now']}" if isinstance(x, dict) else f"RU {x}" for x in src]}
     elif task == "seo" and schema is cover.HOOKS_SCHEMA:
         data = {"hooks": [{"text": f"The retreat was bait {i}", "accent": "bait", "scene": 1, "why": "поворот"} for i in range(4)]}
     elif task == "seo":
@@ -248,7 +248,7 @@ def test_full_pipeline(studio):
 
     p = c.get(f"/api/projects/{pid}").json()
     assert p["spent_usd"] > 0.3  # 7 кадров по $0.05 + вызовы моделей
-    assert c.get("/healthz").json()["version"] == "5.15.3"
+    assert c.get("/healthz").json()["version"] == "5.16.0"
     cfg = c.get("/api/config").json()
     assert cfg["keys"]["claude"] and cfg["labels"]["script"].startswith("Claude")
 

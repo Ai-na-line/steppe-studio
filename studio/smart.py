@@ -126,6 +126,15 @@ TRANSLATE_PROMPT = """Переведи реплики диктора истор�
 ВХОД:
 {lines}"""
 
+TO_ENGLISH_PROMPT = """Сценарий исторического документального ролика читает диктор на английском, а автор правит его на русском.
+В каждой записи: english — нынешняя английская реплика, was — её прежний русский текст, now — новый русский текст автора.
+Напиши новую английскую реплику, которая говорит ровно то, что now: ничего не добавляй, не смягчай и не исправляй факты.
+Где смысл не изменился, сохраняй слова из english. Стиль — живой дикторский, короткие фразы, до 30 слов.
+Имена и термины — в принятой в английском форме (Genghis Khan, Jochi, Kazakh Khanate).
+Верни JSON: {{"lines": ["реплика 1", "реплика 2", ...]}} — строго {count} строк, в том же порядке.
+ВХОД:
+{items}"""
+
 SEO_PROMPT = """Ты — специалист по YouTube SEO для канала: {angle}
 Подготовь публикацию ролика на языке: {lang}. Всё пиши на этом языке.
 - titles: 5 вариантов названия 40-60 символов: честные, с интригой, главный поисковый запрос в первых 40 знаках. Первый — лучший.
@@ -248,9 +257,10 @@ def take_translations(script: dict, langs: list[str]) -> dict[str, dict[str, str
     out: dict[str, dict[str, str]] = {}
     for sc in script["scenes"]:
         for lang in langs:
-            t = sc.pop(f"narration_{lang}", None)
-            if isinstance(t, str) and t.strip():
-                out.setdefault(lang, {})[fp(sc["narration"])] = t.strip()
+            for k in ("narration", "chapter"):
+                t = sc.pop(f"{k}_{lang}", None)
+                if isinstance(t, str) and t.strip():
+                    out.setdefault(lang, {})[fp(sc[k])] = t.strip()
     return out
 
 
