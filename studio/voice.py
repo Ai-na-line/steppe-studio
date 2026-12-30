@@ -32,10 +32,10 @@ NAMES_US = {
     "Tangut": "tˈæŋɡʊt", "Jochi": "dʒˈoʊtʃi", "Ogedei": "ˈoʊɡədˌeɪ", "Tolui": "tˈoʊluːi", "Subutai": "sˈuːbətˌaɪ", "Jebe": "dʒˈɛbeɪ", "Batu": "bˈɑːtuː",
     "Khosrow": "kˈɑːzɹoʊ", "Wuzurgmihr": "wˌuːzʊɹɡmˈɪɹ", "Istemi": "ɪstˈɛmi", "Nikephoros": "nɪkˈɛfɚɹəs", "Harun": "hɑːɹˈuːn", "Suli": "sˈuːli",
     "Averbakh": "ˌævɚbˈɑːk", "Chaturanga": "tʃˌætʊɹˈʌŋɡə", "Shatranj": "ʃætɹˈɑːndʒ", "Rukh": "ɹˈʊk",
-    "Mongke": "mˈɑːŋkə", "Yisui": "jˈiːsweɪ", "Kipchak": "kˈɪptʃæk", "Kurultai": "kˌʊɹəltˈaɪ", "Tengri": "tˈɛŋɡɹi", "Gobi": "ɡˈoʊbi", "Mongol": "mˈɑːŋɡəl", "Mongols": "mˈɑːŋɡəlz", "Babur": "bˈɑːbʊɹ",
-    "Arbuqa": "ˈɑːɹbʊkə", "Josotu": "dʒˈoʊsətˌuː", "Boro": "bˈoʊɹoʊ", "kulan": "kˈuːlən", "Yelu": "jˈɛluː", "Chucai": "tʃˈuːtsˌaɪ", "Xia": "ʃjˈɑː",
+    "Mongke": "mˈɑːŋkə", "Yisui": "jˈɛsuːi", "Kipchak": "kˈɪptʃæk", "Kurultai": "kˌʊɹəltˈaɪ", "Tengri": "tˈɛŋɡɹi", "Gobi": "ɡˈoʊbi", "Mongol": "mˈɑːŋɡəl", "Mongols": "mˈɑːŋɡəlz", "Babur": "bˈɑːbʊɹ",
+    "Arbuqa": "ˈɑːɹbʊkə", "Josotu": "dʒˈoʊsətˌuː", "Boro": "bˈoʊɹoʊ", "kulan": "kuːlˈɑːn", "Yelu": "jˈɛluː", "Chucai": "tʃˈuːtsˌaɪ", "Xia": "ʃjˈɑː",
     "Liupan": "ljˈoʊpˌɑːn", "Tong Pass": "tˈɔːŋ pˈæs", "Rubruck": "ɹˈuːbɹʊk", "Kurbeljin": "kˈʊɹbəldʒˌɪn",
-    "Khatun": "kɑːtˈuːn", "Gol": "ɡˈoʊl", "Rashid": "ɹɑːʃˈiːd", "al-Din": "ældˈiːn", "Ketbuga": "kˈɛtbʊɡˌɑː", "dombra": "dˈɑːmbɹə", "Aqsaq": "ɑːksˈɑːk",
+    "Khatun": "kˌɑːtˈuːn", "Gol": "ɡˈoʊl", "Rashid": "ɹɑːʃˈiːd", "al-Din": "ældˈiːn", "Ketbuga": "kˈɛtbʊɡˌɑː", "dombra": "dˈɑːmbɹə", "Aqsaq": "ɑːksˈɑːk",
     "Qulan": "kuːlˈɑːn", "Ulytau": "ˌuːlətˈaʊ", "Burkhan": "bˈʊɹkɑːn", "Khaldun": "kɑːldˈuːn", "Ordos": "ˈɔːɹdoʊs",
 }
 ONES = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split()
@@ -118,6 +118,19 @@ def phrases(text: str) -> list[str]:
     return [x for x in re.split(r"(?<=[.!?…])[\"”']?\s+(?=[\"“'A-Z0-9])", text.strip()) if re.search(r"\w", x)]
 
 
+def breaths(text: str) -> list[str]:
+    """Для голоса № 1: короткие фразы подряд («An arrow. A bolt of lightning.») читаются на одном дыхании, иначе перечень звучит как робот.
+    В длинном перечне последняя фраза — вывод, перед ней остаётся полная пауза."""
+    runs = []
+    for x in phrases(text):
+        short = len(x.split()) <= 5
+        if short and runs and runs[-1][0]:
+            runs[-1][1].append(x)
+        else:
+            runs.append((short, [x]))
+    return [t for _, r in runs for t in ([" ".join(r[:-1]), r[-1]] if len(r) > 3 else [" ".join(r)])]
+
+
 def make(text: str, out: Path, own: dict[str, str] | None = None, speed: float = SPEED, pause: float = PAUSE,
          who: str = "george") -> list:
     """Озвучивает реплику в mp3 или wav. Возвращает примерное время каждого слова: [[начало, конец, слово]]."""
@@ -125,7 +138,7 @@ def make(text: str, out: Path, own: dict[str, str] | None = None, speed: float =
     parts, marks, at = [], [], 0.0
     with LOCK:
         k = _load()
-        lines = phrases(text)
+        lines = phrases(text) if who == "george" else breaths(text)
         for i, line in enumerate(lines):
             a, sr = k.create(sounds(k.tokenizer, spoken(line), own or {}, who), voice=style(k, who), speed=speed, lang=VOICES[who][1], is_phonemes=True)
             a = np.asarray(a, dtype=np.float32).reshape(-1)

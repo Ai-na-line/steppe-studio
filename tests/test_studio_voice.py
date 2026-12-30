@@ -25,6 +25,13 @@ def test_phrases_and_hints():
     assert voice.extra(s, "At Otrar, in 1218") == {"Otrar": "Oh-trar"} and voice.extra({}, "Otrar") == {} and voice.extra({"pronounce": "x"}, "Otrar") == {}
 
 
+def test_short_phrases_are_read_in_one_breath():
+    assert voice.breaths("An arrow. A bolt of lightning. A fever. They cannot all be true.") == ["An arrow. A bolt of lightning. A fever.", "They cannot all be true."]
+    assert voice.breaths("If he learns the khan is dead, he may fight on. So no one weeps. No one sends word.") == [
+        "If he learns the khan is dead, he may fight on.", "So no one weeps. No one sends word."]
+    assert voice.breaths("He won.") == ["He won."]
+
+
 def script(**kw):
     return {"title": "T", "scenes": [{"narration": f"At Otrar number {i} the walls did not stop them." if i == 1 else f"Line {i} has quite enough words in it.",
                                       "image_prompt": "x", "motion_prompt": "y"} for i in (1, 2)], **kw}
