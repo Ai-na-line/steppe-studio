@@ -153,3 +153,21 @@ def test_bare_list_and_maps_do_not_stop(studio, monkeypatch):  # noqa: F811
     c.post(f"/api/projects/{pid}/autopilot", json={**BODY, "maps": True})
     p = c.get(f"/api/projects/{pid}").json()
     assert p["autopilot"]["state"] == "done" and p["outputs"], p["autopilot"]
+
+
+def test_stop_interrupts_montage_and_survives_restart(studio, monkeypatch):  # noqa: F811
+    app, c, tmp = studio
+    monkeypatch.setattr(app, "FACT_GATE", False)
+    pid = film(c)
+    c.post(f"/api/projects/{pid}/autopilot", json=BODY)
+    wait(c, pid, lambda p: p["autopilot"]["state"] == "done")
+    (tmp / "projects" / pid / "output" / "video_ru.mp4").unlink()
+    app.STOP.add(pid)
+    app.run_montage(pid, ["ru"])
+    app.STOP.discard(pid)
+    p = c.get(f"/api/projects/{pid}").json()
+    assert p["outputs"] == [] and p["status"]["montage"]["state"] == "error" and p["status"]["montage"]["msg"] == "остановлено вами"
+    app.mutate(pid, lambda p: p.update(autopilot={"state": "running", "msg": "монтаж", "stop": True}))
+    app._recover_after_restart()
+    a = c.get(f"/api/projects/{pid}").json()["autopilot"]
+    assert a["state"] == "stopped" and not a.get("retry_at") and "stop" not in a

@@ -385,7 +385,9 @@ async function upF(file,k){if(!file)return;const fd=new FormData();fd.append("fi
 
 const langChips=(id)=>`<div class="chips" id="${id}" style="display:inline-block">${Object.entries(CFG.voices).map(([k,v])=>`<label><input type="checkbox" value="${k}" ${k=="en"?"checked":""}> ${v}</label>`).join("")}</div>`;
 const langsOf=id=>[...document.querySelectorAll(`#${id} input:checked`)].map(i=>i.value);
+async function setNarrator(narrator){try{await api(`/api/projects/${P.id}/narrator`,{method:"PUT",body:JSON.stringify({narrator})})}catch(e){alert(e.message)}await refresh()}
 function vVoice(){const sv=P.stale_voice||{};panel(`<h2>Озвучка</h2><p class="sub">Английский — оригинал сценария. Остальные языки переводит ${esc(CFG.labels.translate)} (только новые или изменённые реплики), озвучивает бесплатный голос Microsoft (edge-tts). Повторная озвучка переделывает только изменённые сцены.</p>
+  <p>Диктор для английского: <select onchange="setNarrator(this.value)">${Object.entries(CFG.narrators).map(([k,v])=>`<option value="${k}" ${P.narrator==k?"selected":""}>${v}</option>`).join("")}</select></p>
   ${langChips("vl")}<div class="row" style="margin-top:10px"><button onclick="act('voice',{langs:langsOf('vl')})" ${P.script?"":"disabled"}>Озвучить</button>
   <span class="sub">Готово: ${P.audio_langs.map(l=>l+((sv[l]||[]).length?` (устарело ${sv[l].length})`:"")).join(", ")||"—"}</span></div>
   ${P.audio_langs.map(l=>`<div style="margin-top:10px"><span class="lbl">${l} · сцена 1</span><br><audio controls src="/files/${P.id}/audio/${l}/001.mp3?t=${P.updated}"></audio></div>`).join("")}`)}
