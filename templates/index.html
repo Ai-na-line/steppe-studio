@@ -69,11 +69,12 @@ ul{margin:4px 0 10px 18px;padding:0}
 .score{font-size:28px;font-weight:700;color:var(--gold)}
 .chap{margin:14px 0 4px;color:var(--gold);font-size:12px;text-transform:uppercase;letter-spacing:.6px}
 .flag{font-size:13px;margin:3px 0}
+.jr{background:#1c1813;border-radius:8px;padding:12px 14px;margin-bottom:10px;overflow-wrap:anywhere}.jr>div{margin:3px 0}.jr .log{max-height:260px;margin:8px 0 0}
 </style>
 </head>
 <body>
 <header class="top"><h1 onclick="go('feed')">Steppe Studio</h1>
- <nav id="nav"><button data-v="feed" onclick="go('feed')">Лента</button><button data-v="mine" onclick="go('mine')">Мои ролики</button><button onclick="location.href='/m/'">Телефон</button></nav>
+ <nav id="nav"><button data-v="feed" onclick="go('feed')">Лента</button><button data-v="mine" onclick="go('mine')">Мои ролики</button><button data-v="journal" onclick="go('journal')">Журнал</button><button onclick="location.href='/m/'">Телефон</button></nav>
  <span class="sub" id="ver" style="margin-left:auto"></span></header>
 <div id="office" hidden></div>
 <div id="asks"></div>
@@ -96,9 +97,9 @@ async function api(path,opt={}){const r=await fetch(path,{headers:opt.body&&!(op
 
 let page="feed",FEED=null,genre=localStorage.genre||"history",openSet=false;
 async function init(){CFG=await api("/api/config");$("#ver").textContent="v"+CFG.version;helpAsks();setInterval(helpAsks,20000);const m=location.hash.match(/^#p=([a-f0-9]{8})$/);
-  if(m)try{return await openP(m[1])}catch(e){}go(location.hash=="#mine"?"mine":"feed")}
+  if(m)try{return await openP(m[1])}catch(e){}go({"#mine":"mine","#journal":"journal"}[location.hash]||"feed")}
 function nav(){document.querySelectorAll("#nav button").forEach(b=>b.classList.toggle("on",b.dataset.v==page))}
-async function go(v){P=null;clearInterval(timer);page=v;location.hash=v;nav();office();try{await(v=="mine"?mine():feed())}catch(e){$("#main").innerHTML=`<div class="warn">${esc(e.message)}</div>`}}
+async function go(v){P=null;clearInterval(timer);page=v;location.hash=v;nav();office();try{await(v=="mine"?mine():v=="journal"?journal():feed())}catch(e){$("#main").innerHTML=`<div class="warn">${esc(e.message)}</div>`}}
 async function loadList(){}
 async function helpAsks(){let h;try{h=await api("/api/helpers")}catch(e){return}
   $("#asks").innerHTML=h.asks.map(a=>`<div class="warn" style="max-width:1100px;margin:14px auto"><b>Просит доступ: ${esc(a.name)}</b>, код ${esc(a.code)}. Сможет видеть список роликов и добавлять новые клипы, но не удалять и не заменять.
@@ -109,6 +110,15 @@ async function mine(){const l=await api("/api/projects"),hs=((await helpAsks())|
   $("#main").innerHTML=`<h2>Мои ролики</h2>${l.length?`<div class="grid">${l.map(p=>{const n=STAGES.filter(s=>p.status[s[0]].state=="done").length,run=p.autopilot&&p.autopilot.state=="running";
    return`<button class="ag ${run?"run":n==7?"done":""}" onclick="openP('${p.id}')"><b>${esc(p.name)}</b><span>${run?"Команда работает: "+esc(p.autopilot.msg):`Готово ${n} из 7 этапов`}${p.spent_usd?` · $${p.spent_usd}`:""}</span></button>`}).join("")}</div>`:`<p class="sub">Роликов пока нет. Выберите образец в ленте.</p>`}
   <h3>Начать со своей темы</h3><div class="row"><input id="npName" placeholder="Название, например «Битва на Калке»" style="flex:1;min-width:200px"><input id="npQuery" placeholder="Что искать на YouTube (по-английски)" style="flex:1;min-width:200px"><button onclick="createProject()">Создать</button><button class="ghost" onclick="pickScript(true)">Импорт сценария</button></div>${hs.length?`<h3>Помощники</h3>${hs.map(h=>`<div class="row"><span>${esc(h.name)}</span><span class="sub">сам добавляет клипы</span><button class="ghost" onclick="helpDrop('${esc(h.id)}')">Отключить</button></div>`).join("")}`:""}`}
+let jLevel="error";
+const jWhen=t=>new Date(t*1000).toLocaleString("ru-RU",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"});
+async function journal(){const j=await api("/api/journal?level="+jLevel);if(page!="journal")return;const h=j.health,L={error:["r","Ошибка"],warn:["y","Внимание"],info:["g","Событие"]};
+  $("#main").innerHTML=`<h2>Журнал</h2><p class="sub">Что сломалось, когда и откуда ошибка. Журнал хранится на сервере и переживает перезапуск. Здесь только студия: ошибки других программ сервера сюда не попадают.</p>
+  <div class="row" style="margin:10px 0"><span class="badge ${h.free<300?"r":h.free<700?"y":"g"}">Свободно памяти: ${h.free} из ${h.total} МБ</span><span class="badge">Студия занимает ${h.studio}${h.limit?` из ${h.limit}`:""} МБ</span><span class="badge ${h.dns===false?"r":h.dns?"g":""}">${h.dns===false?"Интернет: адреса не находятся":h.dns?"Интернет: в порядке":"Интернет: ещё не проверен"}</span><span class="badge">Работает с ${jWhen(h.began)}</span></div>
+  <div class="row" style="margin:14px 0">${[["error","Ошибки"],["warn","Предупреждения"],["info","События"],["","Всё"]].map(([k,t])=>`<button class="${k==jLevel?"":"ghost"}" onclick="jLevel='${k}';go('journal')">${t}</button>`).join("")}<button class="ghost" style="margin-left:auto" onclick="go('journal')">Обновить</button></div>
+  ${j.rows.length?j.rows.map(r=>`<div class="jr"><div><span class="badge ${L[r.level][0]}">${L[r.level][1]}</span> <b>${esc(r.text)}</b>${r.n>1?` <span class="badge y">повторилось ${r.n} раз</span>`:""}</div>
+   <div class="sub">${jWhen(r.last)}${r.n>1?`, впервые ${jWhen(r.first)}`:""} · где: ${esc(r.src)}${r.project?` · ролик: ${esc(r.project)}`:""}</div>
+   ${r.level=="info"?"":`<div>Откуда: <b>${esc(r.who)}</b>${r.tip?`. ${esc(r.tip)}`:""}</div>`}${r.detail?`<details><summary class="sub">Подробности</summary><pre class="log">${esc(r.detail)}</pre></details>`:""}</div>`).join(""):`<p class="sub">${jLevel=="error"?"Ошибок нет.":"Записей нет."}</p>`}`}
 async function feed(force){page="feed";const g=genre;
   $("#main").innerHTML=`<h2>Что сейчас залетает</h2><p class="sub">Выберите ролик: команда разберёт его, напишет свой сценарий и соберёт новое видео. Чужие кадры и текст не копируются. Отметка «Выстрелил»: ролик набрал в несколько раз больше, чем обычно набирает его канал, значит, удачная сама тема.</p>
    <div class="row"><input id="own" placeholder="Или вставьте свою ссылку на YouTube" style="flex:1;min-width:220px"><button class="ghost" onclick="takeOwn()">Взять по ссылке</button></div>

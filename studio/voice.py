@@ -1,6 +1,8 @@
 """Дикторы студии: Kokoro. George — тот же, что в ролике «How the Steppe Remade the World», голос № 1 — низкий американский из ролика про Индию.
 Работают на сервере, бесплатно.
 Даты читаются так, как их говорит диктор, а степные и восточные имена — по словарю."""
+import ctypes
+import gc
 import os
 import re
 import subprocess
@@ -16,6 +18,7 @@ WHO = {v: k for k, v in KEYS.items()}
 MODELS = Path(os.getenv("VOICE_MODELS", "/opt/models"))
 RATE = 24000
 LOCK, ENGINE, STYLES = threading.Lock(), {}, {}
+IDLE = 60               # секунд без работы, после которых модель уходит из памяти: она держит около 700 МБ
 
 # слово → как звучит (запись IPA в наборе Kokoro). В сценарии словарь дополняет поле pronounce: {"Otrar": "ɒtɹˈɑː"} или {"Otrar": "Oh-trar"}
 NAMES = {
@@ -79,8 +82,31 @@ def extra(script: dict | None, text: str) -> dict[str, str]:
     return {str(k): str(v) for k, v in own.items() if v and re.search(rf"\b{re.escape(str(k))}\b", text, re.I)} if isinstance(own, dict) else {}
 
 
+def release():
+    """Выгружает модель и возвращает память серверу. Следующая реплика загрузит её снова за несколько секунд."""
+    with LOCK:
+        if t := ENGINE.pop("timer", None):
+            t.cancel()
+        if ENGINE.pop("k", None) is None:
+            return
+        gc.collect()
+        try:
+            ctypes.CDLL("libc.so.6").malloc_trim(0)     # без этого Linux держит освобождённое за студией
+        except (OSError, AttributeError):
+            pass
+
+
+def _rest():
+    """Заводит выгрузку после простоя. Вызывать под LOCK."""
+    if t := ENGINE.pop("timer", None):
+        t.cancel()
+    t = ENGINE["timer"] = threading.Timer(IDLE, release)
+    t.daemon = True
+    t.start()
+
+
 def _load():
-    if not ENGINE:
+    if "k" not in ENGINE:
         import onnxruntime as ort
         from kokoro_onnx import Kokoro
         for f in ("kokoro.onnx", "kokoro-voices.bin"):
@@ -137,26 +163,29 @@ def make(text: str, out: Path, own: dict[str, str] | None = None, speed: float =
     import numpy as np
     parts, marks, at = [], [], 0.0
     with LOCK:
-        k = _load()
-        lines = phrases(text) if who == "george" else breaths(text)
-        for i, line in enumerate(lines):
-            a, sr = k.create(sounds(k.tokenizer, spoken(line), own or {}, who), voice=style(k, who), speed=speed, lang=VOICES[who][1], is_phonemes=True)
-            a = np.asarray(a, dtype=np.float32).reshape(-1)
-            loud = np.where(abs(a) > (.01 if who == "george" else .004))[0]      # низкий голос затихает плавно, концы слов не режем
-            if not len(loud):
-                raise RuntimeError(f"голос вернул тишину: {line[:60]}")
-            a = a[max(0, loud[0] - 480):loud[-1] + 1200]
-            dur, words = len(a) / sr, line.split()
-            total, x = sum(len(w) + 1 for w in words), at
-            for w in words:
-                y = x + dur * (len(w) + 1) / total
-                marks.append([round(x, 3), round(y, 3), w])
-                x = y
-            parts.append(a)
-            at += dur
-            if i < len(lines) - 1:
-                parts.append(np.zeros(int(sr * pause), dtype=np.float32))
-                at += pause
+        try:
+            k = _load()
+            lines = phrases(text) if who == "george" else breaths(text)
+            for i, line in enumerate(lines):
+                a, sr = k.create(sounds(k.tokenizer, spoken(line), own or {}, who), voice=style(k, who), speed=speed, lang=VOICES[who][1], is_phonemes=True)
+                a = np.asarray(a, dtype=np.float32).reshape(-1)
+                loud = np.where(abs(a) > (.01 if who == "george" else .004))[0]      # низкий голос затихает плавно, концы слов не режем
+                if not len(loud):
+                    raise RuntimeError(f"голос вернул тишину: {line[:60]}")
+                a = a[max(0, loud[0] - 480):loud[-1] + 1200]
+                dur, words = len(a) / sr, line.split()
+                total, x = sum(len(w) + 1 for w in words), at
+                for w in words:
+                    y = x + dur * (len(w) + 1) / total
+                    marks.append([round(x, 3), round(y, 3), w])
+                    x = y
+                parts.append(a)
+                at += dur
+                if i < len(lines) - 1:
+                    parts.append(np.zeros(int(sr * pause), dtype=np.float32))
+                    at += pause
+        finally:
+            _rest()
     pcm = (np.clip(np.concatenate(parts), -1, 1) * 32767).astype("<i2").tobytes()
     tmp = out.with_name("." + out.name)
     r = subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "s16le", "-ar", str(RATE), "-ac", "1", "-i", "-", "-ar", "48000", "-b:a", "192k", str(tmp)],
