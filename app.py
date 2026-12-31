@@ -14,8 +14,10 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import threading
 import time
+import traceback
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import ContextVar
@@ -32,13 +34,15 @@ from pydantic import BaseModel, Field
 from studio import voice as narrator
 from studio import cite, cover, cut, facts, feed, helpers, llm, maps, mobile, motion, pack, publish, push, quality, shorts, shots, smart, score
 from studio import inbox as mail
+from studio import journal as jr
 from studio.llm import GEMINI_KEY, post_retry
 
-VERSION = "5.17.0"
+VERSION = "5.18.0"
 BASE = Path(__file__).parent
 ROOT_DATA = Path(os.getenv("DATA_DIR", BASE / "data"))
 DATA = ROOT_DATA / "projects"
 DATA.mkdir(parents=True, exist_ok=True)
+JOURNAL = jr.Journal(ROOT_DATA)
 
 YT_KEY = os.getenv("YOUTUBE_API_KEY", "")
 # Кадры: "nano_banana" (Gemini API, платно) или "hermes" (Hermes на Asustor → подписка ChatGPT)
@@ -203,7 +207,10 @@ def mutate(pid: str, fn) -> dict:
 def set_status(pid, stage, state, msg=""):
     def f(p):
         p["status"][stage] = {"state": state, "msg": msg, "t": time.time()}
-    mutate(pid, f)
+    p = mutate(pid, f)
+    if state == "error" and msg != "остановлено вами":
+        e = sys.exc_info()[1]       # вызвали из except: сохраняем и место в коде
+        JOURNAL.write("error", jr.STAGE.get(stage, stage), msg, "".join(traceback.format_exception(e)) if e else "", pid, p["name"])
 
 
 def log(pid, text):
@@ -230,6 +237,7 @@ def track(pid: str, kind: str, meta: dict):
              f"{meta.get('tokens', 0)} токенов")
     if meta.get("switched"):
         log(pid, f"Подмена модели: {meta['switched']}")
+        JOURNAL.write("warn", "Текст", f"Подмена модели: {meta['switched']}", pid=pid)
 
 
 def model_label(task: str) -> str:
@@ -323,6 +331,9 @@ def launch(bg: BackgroundTasks | None, pid: str, stage: str, fn, *args, msg="в 
                 await fn(pid, *args)
             else:
                 await asyncio.to_thread(fn, pid, *args)
+        except Exception as e:      # этап сам не записал свою ошибку
+            JOURNAL.error(jr.STAGE.get(key, key), e, pid)
+            raise
         finally:
             if keep:
                 try:
@@ -365,7 +376,7 @@ async def resume_work():
                 fn = {"voice": run_voice, "montage": run_montage}[job["stage"]]
                 launch(None, pid, job["stage"], fn, *job["args"], msg="продолжаю после перезапуска")
         except Exception as e:
-            print(f"resume {pid}: {e}", flush=True)
+            JOURNAL.error("Продолжение работы", e, pid)
 
 
 async def take_scripts():
@@ -394,7 +405,7 @@ async def take_scripts():
         known[name] = {"sha": sha, "pid": pid, "why": why}
         _write(box, known)
         if why:
-            print(f"сценарий {name} не принят: {why}", flush=True)
+            JOURNAL.write("error", "Почта сценариев", f"Сценарий {name} не принят: {why}", who="Файл сценария", tip="Исправьте файл в ветке scripts.")
             notify(("Сценарий не принят", f"{name}: {why}", "/m/"), "inbox")
         elif made:
             auto = AutoReq(langs=langs or ["en"], paid=False, approve=True).model_dump()
@@ -407,24 +418,27 @@ async def watchdog():
     n = 0
     while True:
         await asyncio.sleep(20)
+        await asyncio.to_thread(JOURNAL.beat, [f"{jr.STAGE.get(k, k)} ({pid})" for pid, k in list(ACTIVE)])
         await resume_work()
         if n % 15 == 0:
+            await asyncio.to_thread(JOURNAL.check_dns)
             try:
                 if mail.on():
                     await take_scripts()
             except Exception as e:
-                print(f"почта сценариев: {e}", flush=True)
+                JOURNAL.error("Почта сценариев", e)
             try:
                 if HEARTBEAT_URL:
                     async with httpx.AsyncClient(timeout=15) as c:
                         await c.get(HEARTBEAT_URL)
             except Exception as e:
-                print(f"сигнал «я жив» не ушёл: {type(e).__name__}", flush=True)
+                JOURNAL.write("warn", "Сигнал «я жив»", f"Не ушёл: {type(e).__name__}", str(e))
         n += 1
 
 
 @app.on_event("startup")
 async def start_watchdog():
+    JOURNAL.start(VERSION)
     t = asyncio.create_task(watchdog())
     TASKS.add(t)
 
@@ -433,6 +447,19 @@ async def start_watchdog():
 async def stop_watchdog():
     for t in list(TASKS):
         t.cancel()
+    JOURNAL.stop()
+
+
+@app.exception_handler(Exception)
+async def unexpected(request: Request, e: Exception):
+    """Непредвиденная ошибка на любой странице: в журнал с местом в коде, человеку — короткий ответ."""
+    JOURNAL.error("Страница " + re.sub(r"/[a-f0-9]{8}(?=/|$)", "/…", request.url.path), e)
+    return Response('{"detail":"Ошибка студии. Подробности во вкладке «Журнал»."}', status_code=500, media_type="application/json")
+
+
+@app.get("/api/journal")
+def journal_list(level: Literal["", "error", "warn", "info"] = "", limit: int = 200):
+    return {"rows": JOURNAL.rows(level, max(1, min(limit, 500))), "health": JOURNAL.health(), "now": time.time()}
 
 
 # ---------- внешние API: картинки и видео ----------
@@ -1546,6 +1573,8 @@ async def run_voice(pid: str, langs: list):
     except Exception as e:
         set_status(pid, "voice", "error", str(e))
         log(pid, f"Ошибка озвучки: {e}")
+    finally:
+        await asyncio.to_thread(narrator.release)       # дальше монтаж: ему память нужнее
 
 
 # ---------- монтаж ----------
@@ -2089,6 +2118,7 @@ async def run_autopilot(pid: str, o: AutoReq):
         put("остановлено вами", "stopped")
     except Exception as e:
         put(f"ошибка: {e}", "error")
+        JOURNAL.error("Автопилот", e, pid)
 
 
 # ---------- API ----------
