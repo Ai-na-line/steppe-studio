@@ -37,7 +37,7 @@ from studio import inbox as mail
 from studio import journal as jr
 from studio.llm import GEMINI_KEY, post_retry
 
-VERSION = "5.18.0"
+VERSION = "5.19.0"
 BASE = Path(__file__).parent
 ROOT_DATA = Path(os.getenv("DATA_DIR", BASE / "data"))
 DATA = ROOT_DATA / "projects"
@@ -84,19 +84,19 @@ VOICES = {
     "hu": ("Magyar", "hu-HU-TamasNeural"),
 }
 
-# Чем озвучен английский: george — диктор студии, microsoft — прежний голос edge-tts
-NARRATORS = {"george": "George, диктор степного ролика", "microsoft": "Microsoft, прежний голос"}
+# Чем озвучен английский: george — диктор студии, one — голос № 1 из ролика про Индию, microsoft — прежний голос edge-tts
+NARRATORS = {"george": "George, диктор степного ролика", "one": "Голос № 1, низкий американский, близко к микрофону", "microsoft": "Microsoft, прежний голос"}
 
 
 def voice_of(p: dict, lang: str) -> str:
     """Голос проекта. Старые проекты, уже озвученные прежним голосом, остаются с ним, пока человек не сменит."""
     own = p.get("narrator") or ("microsoft" if (p.get("assets", {}).get("voice") or {}).get("en") else "george")
-    return narrator.KOKORO if lang == "en" and own == "george" else VOICES[lang][1]
+    return narrator.KEYS.get(own, VOICES[lang][1]) if lang == "en" else VOICES[lang][1]
 
 
 def voice_fp(p: dict, lang: str, text: str) -> str:
     v = voice_of(p, lang)
-    if v != narrator.KOKORO:
+    if v not in narrator.WHO:
         return smart.fp(text, v, VOICE_RATE)
     hints = narrator.extra(p.get("script"), text)
     return smart.fp(text, v, json.dumps(hints, sort_keys=True, ensure_ascii=False) if hints else "")
@@ -1370,8 +1370,8 @@ async def run_shorts(pid: str, lang: str):
                 f = work / f"{i:02d}.mp3"
                 for go in range(3):
                     try:
-                        if lang == "en" and voice_of(p, lang) == narrator.KOKORO:
-                            marks = await asyncio.to_thread(narrator.make, b["say"], f, narrator.extra(s, b["say"]), narrator.SPEED * 1.08, .25)
+                        if (who := narrator.WHO.get(voice_of(p, lang))):
+                            marks = await asyncio.to_thread(narrator.make, b["say"], f, narrator.extra(s, b["say"]), narrator.SPEED * 1.08, .25, who)
                         else:
                             marks = await shorts.speak(b["say"], VOICES[lang][1], f)
                         break
@@ -1513,8 +1513,8 @@ async def to_english(pid: str):
 
 
 async def tts(text: str, voice: str, out: Path, tries: int = 3, hints: dict | None = None):
-    if voice == narrator.KOKORO:        # на другой голос молча не переходим: весь ролик читает один диктор
-        await asyncio.to_thread(narrator.make, text, out, hints)
+    if voice in narrator.WHO:           # на другой голос молча не переходим: весь ролик читает один диктор
+        await asyncio.to_thread(narrator.make, text, out, hints, who=narrator.WHO[voice])
         return
     for a in range(tries):
         try:
@@ -1542,7 +1542,7 @@ async def run_voice(pid: str, langs: list):
             out.mkdir(parents=True, exist_ok=True)
             rec = load(pid)["assets"]["voice"].get(lang, {})
             if lang == "en" and not p.get("narrator"):
-                p["narrator"] = "george" if voice_of(p, lang) == narrator.KOKORO else "microsoft"
+                p["narrator"] = narrator.WHO.get(voice_of(p, lang), "microsoft")
                 mutate(pid, lambda q: q.setdefault("narrator", p["narrator"]))
             voice = voice_of(p, lang)
             todo = [(i, ln) for i, ln in enumerate(lines, 1)
@@ -1552,7 +1552,7 @@ async def run_voice(pid: str, langs: list):
 
             async def one(i, ln):
                 async with sem:
-                    await tts(ln, voice, out / f"{i:03d}.mp3", **({"hints": narrator.extra(p["script"], ln)} if voice == narrator.KOKORO else {}))
+                    await tts(ln, voice, out / f"{i:03d}.mp3", **({"hints": narrator.extra(p["script"], ln)} if voice in narrator.WHO else {}))
                     done[0] += 1
                     set_status(pid, "voice", "running", f"Озвучка {VOICES[lang][0]}: {done[0]}/{len(todo)}")
                     return i, voice_fp(p, lang, ln)
@@ -2277,7 +2277,7 @@ def get_project(pid: str):
     p["stale_images"] = stale_images(p) if p.get("script") else []
     p["stale_shots"] = stale_keys(p) if p.get("script") else []
     p["look"] = LookReq(**(p.get("look") or {})).model_dump()
-    p["narrator"] = "george" if voice_of(p, "en") == narrator.KOKORO else "microsoft"
+    p["narrator"] = narrator.WHO.get(voice_of(p, "en"), "microsoft")
     p["fact_problems"] = facts.problems(p.get("script"), p.get("facts"))
     p["fact_gate"] = FACT_GATE
     p["pack"] = {x: pack.pairs(s, (p.get("covers") or {}).get(x)) for x, s in (p.get("seo") or {}).items()}
@@ -2963,7 +2963,7 @@ def veo(pid: str, req: VeoReq, bg: BackgroundTasks):
 
 
 class NarratorReq(BaseModel):
-    narrator: str = Field(pattern="^(george|microsoft)$")
+    narrator: str = Field(pattern="^(george|one|microsoft)$")
 
 
 @app.put("/api/projects/{pid}/narrator")
