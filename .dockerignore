@@ -1,0 +1,9 @@
+.git
+**/.env
+**/.env.*
+**/*.env
+**/client_secret*.json
+**/__pycache__
+**/.venv
+**/.pytest_cache
+data/
