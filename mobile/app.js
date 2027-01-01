@@ -44,7 +44,9 @@ const hasImage = k => P.images.includes(k + ".png");
 const file = (dir, name) => `/files/${P.id}/${dir}/${encodeURIComponent(name)}`;
 
 /* ---------- переходы ---------- */
+let queueData;
 function route() {
+  if (["#clips","#costs"].includes(location.hash)) return {page:location.hash.slice(1)};
   const m = location.hash.match(/^#([a-f0-9]{8})(?:\/(\w+))?$/);
   return m ? {id: m[1], tab: TABS.some(t => t[0] == m[2]) ? m[2] : "now"} : {id: null};
 }
@@ -61,9 +63,9 @@ async function load(mine = seq) {
   const r = route();
   try {
     if (!CFG) CFG = await api("config");
-    const data = await api(r.id ? "projects/" + r.id : "projects");
+    const data = await api(r.page==="clips" ? "clip-queue" : r.id ? "projects/" + r.id : "projects");
     if (mine != seq) return;
-    if (r.id) P = data; else LIST = data;
+    if (r.page==="clips") queueData=data; else if (r.id) P = data; else LIST = data;
     if (r.id && tab == "video" && !(TUBE && TUBE.channel)) TUBE = await api("youtube");
     if (mine != seq) return;
     draw();
@@ -83,12 +85,13 @@ function part(sel, html) {      // обновить только изменив�
   if (x) box.querySelector(".covers")?.scrollTo(x, 0);
 }
 function draw() {
-  const state = JSON.stringify([tab, onlyBad, scriptEn, P || LIST, TUBE, pubLang, pushOn]);
+  const state = JSON.stringify([route().page, route().page==="clips"?queueData:null, tab, onlyBad, scriptEn, P || LIST, TUBE, pubLang, pushOn]);
   if (state == drawn) return;
   const same = drawn && P && tab == "video" && $("#films");
   drawn = state;
   if (!P) return drawList();
   $("#head").innerHTML = `<button class="icon" data-do="home" aria-label="К списку роликов">${svg("M15 5l-7 7 7 7")}</button><h1>${esc(P.name)}</h1>`;
+  $("#tabs").setAttribute("aria-label","Разделы ролика");
   $("#tabs").hidden = false;
   const mark = {script: (P.fact_problems || []).length && P.script && P.fact_gate, frames: badFrames().length};
   $("#tabs").innerHTML = TABS.map(([k, t, d]) => `<button data-do="tab" data-v="${k}" class="${mark[k] ? "dot" : ""}" ${k == tab ? 'aria-current="page"' : ""}>${svg(d)}${t}</button>`).join("");
@@ -114,7 +117,7 @@ function filterFilms(){
     if(!row.hidden) visible++;
   }
   $("#emptySearch").hidden=!!visible || !LIST.length;
-  for (const b of document.querySelectorAll(".filters button")) b.setAttribute("aria-pressed",String(b.dataset.v===listFilter));
+  for (const b of document.querySelectorAll(".filters button,.summary button")) b.setAttribute("aria-pressed",String(b.dataset.v===listFilter));
 }
 document.addEventListener("input",e=>{
   if(e.target.id==="filmSearch"){listQuery=e.target.value;filterFilms()}
@@ -131,14 +134,41 @@ const panorama=`<svg viewBox="0 0 900 240" preserveAspectRatio="xMaxYMid slice" 
 <path fill="#37252f" d="M0 127Q390 92 672 192L900 232V240H0z"/>
 <path fill="#201c24" d="M0 236Q349 254 630 202T900 170V240H0z"/>
 <g fill="none" stroke="#442529" stroke-width="2.4" stroke-linecap="round"><path d="M552 50q11-1 16 6 5-10 16-11m-62 20q7 0 11 4 3-6 11-7m49-29q6-1 9 3 4-5 9-5"/></g></svg>`;
+function drawQueue(q) {
+  const films=q.films.slice().sort((a,b)=>Number(b.on)-Number(a.on));
+  $("#main").innerHTML=`<section class="land">${panorama}<small>ОЧЕРЕДЬ КЛИПОВ</small>
+    <h2>${plural(q.left,"сцена","сцены","сцен")}</h2>Сегодня готово · ${q.today}</section>
+    <h2>По проектам</h2>
+    ${films.map(f=>`<button class="film" data-do="open" data-v="${f.id}/frames">
+      <em>${f.have}/${f.total}</em><b>${esc(f.name)}</b>
+      <span>${f.on?"В очереди · "+f.left:"Вне очереди"}${f.bad.length?" · Проверить: "+f.bad.length:""}</span>
+      <progress aria-label="Клипы готовы" value="${f.have}" max="${f.total||1}"></progress></button>`).join("")||'<p class="mute">Пока нет проектов с клипами.</p>'}`;
+}
+function drawCosts(){
+  const total=LIST.reduce((s,p)=>s+(p.spent_usd||0),0);
+  $("#main").innerHTML=`<section class="land">${panorama}<small>РАСХОДЫ ПО ЖУРНАЛУ</small><h2>${usd(total)}</h2>Все проекты</section>
+    <p class="mute">Оценка по последним 400 записям каждого проекта. Фактические списания могут отличаться.</p>
+    ${LIST.slice().sort((a,b)=>b.spent_usd-a.spent_usd).map(p=>`<button class="film" data-do="open" data-v="${p.id}"><em>${usd(p.spent_usd)}</em><b>${esc(p.name)}</b></button>`).join("")||"Нет проектов"}`;
+}
 function drawList() {
-  $("#tabs").hidden = true;
+  const page=route().page || "projects";
+  const nav=$("#tabs");
+  nav.hidden=false;
+  nav.setAttribute("aria-label","Студия");
+  nav.innerHTML=[
+    ["projects","Проекты","M3 6h7l2 2h9v12H3z"],
+    ["clips","Клипы","M3 5h18v14H3zM10 9l5 3-5 3z"],
+    ["costs","Расходы","M4 20V10m8 10V4m8 16v-7"]
+  ].map(([k,t,d])=>`<button data-do="section" data-v="${k}" ${k===page?'aria-current="page"':""}>${svg(d)}${t}</button>`).join("");
   $("#head").innerHTML = `<span class="brand" aria-hidden="true"></span><h1>Steppe Studio</h1><button class="icon" data-do="menu" aria-label="Меню">${svg("M4 7h16M4 12h16M4 17h16")}</button>`;
+  if(page==="clips") return drawQueue(queueData);
+  if(page==="costs") return drawCosts();
   const rank = p => ["review","active","draft","ready"].indexOf(bucket(p));
   const rows = LIST.slice().sort((a, b) => rank(a) - rank(b)).map(p => {
     const st = STAGES.map(([k]) => ((p.status || {})[k] || {state: "todo"}).state), a = p.autopilot || {}, n = st.filter(s => s == "done").length;
     const run = STAGES.find((_, i) => st[i] == "running"), bad = STAGES.find((_, i) => st[i] == "error");
-    const [cls, txt] = a.state == "waiting" ? ["you", cap(a.msg)] : a.state == "running" ? ["run", cap(a.msg)] : run ? ["run", run[1] + ": идёт работа"] : a.state == "error" ? ["bad", cap(a.msg)] : a.state == "stopped" ? ["", "Остановлено вами"] : bad ? ["bad", bad[1] + ": ошибка"] : ["", st[6] == "done" ? "Видео готово" : `Готово ${n} из 7 этапов`];
+    const wait = STAGES.find((_,i)=>st[i]==="waiting");
+    const [cls, txt] = a.state == "waiting" ? ["you", cap(a.msg)] : a.state == "running" ? ["run", cap(a.msg)] : run ? ["run", run[1] + ": идёт работа"] : a.state == "error" ? ["bad", cap(a.msg)] : a.state == "stopped" ? ["", "Остановлено вами"] : bad ? ["bad", bad[1] + ": ошибка"] : wait ? ["you", wait[1]+": требуется решение"] : ["", st[6] == "done" ? "Видео готово" : `Готово ${n} из 7 этапов`];
     return `<button class="film" data-group="${bucket(p)}" data-do="open" data-v="${p.id}"><em>${n}/7</em><b>${esc(p.name)}</b><span class="${cls}">${esc(txt)}${p.spent_usd ? ` · ${usd(p.spent_usd)}` : ""}</span><div class="bar" aria-hidden="true">${st.map(s => `<i class="${s}"></i>`).join("")}</div></button>`;
   }).join("");
   const focus=document.activeElement?.id==="filmSearch", pos=focus?document.activeElement.selectionStart:0;
@@ -146,8 +176,9 @@ function drawList() {
   $("#main").innerHTML = `<section class="land">${panorama}<small>МОЯ СТУДИЯ</small>
   <h2>${plural(LIST.length,"ролик","ролика","роликов")}</h2>
   <button data-do="new">＋ Новый ролик</button></section>
+  <div class="summary">${[["review","Проверить"],["active","В работе"],["ready","Готовы"]].map(([k,t])=>`<button data-do="summary" data-v="${k}"><strong>${count(k)}</strong>${t}</button>`).join("")}</div>
   <input type="search" id="filmSearch" placeholder="Поиск по названию" aria-label="Поиск по названию" value="${esc(listQuery)}">
-  <div class="filters">${[["all","Все"],["review","Проверить"],["active","В работе"],["ready","Готовы"],["draft","Черновики"]].map(([k,t])=>`<button data-do="listFilter" data-v="${k}">${t}${k==="all"?"":" "+count(k)}</button>`).join("")}</div>
+  <div class="filters">${[["all","Все"],["draft","Черновики"]].map(([k,t])=>`<button data-do="listFilter" data-v="${k}">${t}${k==="all"?" "+LIST.length:" "+count(k)}</button>`).join("")}</div>
   ${rows || '<p class="mute">Начните с темы или ссылки на YouTube.</p>'}
   <p id="emptySearch" hidden>Нет совпадений. <button class="text" data-do="resetList">Сбросить</button></p>`;
   filterFilms();
@@ -484,6 +515,8 @@ async function copy(t) {
 
 /* ---------- нажатия ---------- */
 const DO = {
+  section: v=>{location.hash=v==="projects"?"":v},
+  summary: v=>{if(listFilter===v)v="all";listQuery="";$("#filmSearch").value="";listFilter=v;filterFilms();$(".filters").scrollIntoView({block:"nearest"})},
   listFilter: v=>{listFilter=v;filterFilms()},
   resetList: ()=>{listFilter="all";listQuery="";$("#filmSearch").value="";filterFilms()},
   home: () => { location.hash = ""; }, retry: show, open: v => { location.hash = v; }, tab: go, "new": () => newFilm(), launch,
