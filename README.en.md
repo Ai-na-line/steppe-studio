@@ -1,5 +1,7 @@
 # Steppe Studio v4
 
+**Offline preview** · Run `python3 tools/build_demo.py` from the repository root and open `Steppe_Demo.html` locally. Switch between English, Kazakh and Russian and explore the seven stages with sample data. Generation and saving are disabled. Some advanced controls and messages remain in Russian. Run `node tools/test_demo.cjs` after building to check the stage templates with a mock DOM.
+
 [Русский](README.md) · [Contributing](CONTRIBUTING.md)
 
 Steppe Studio is a self-hosted video production dashboard. Review a YouTube search result, turn research into a chapter outline and script, then prepare visuals and narration scene by scene. FFmpeg assembles the final cut locally. A still image can stand in for a missing video clip.
