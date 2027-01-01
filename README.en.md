@@ -4,6 +4,16 @@
 
 Steppe Studio is a self-hosted video production workspace. Review a script, inspect individual shots and cut short clips from a rendered film. The desktop dashboard runs at `/`. The mobile web app at `/m/` lets you review work from the same server.
 
+## One source, three exports
+
+![Steppe Studio · 9:16 / 1:1 / 16:9](examples/formats.jpg)
+
+[9:16 · MP4](examples/rendered/9x16.mp4) · [1:1 · MP4](examples/rendered/1x1.mp4) · [16:9 · MP4](examples/rendered/16x9.mp4) · [FFprobe · JSON](examples/rendered/report.json)
+
+Run `python tools/clip_local.py` after installing the prerequisites below. The local tool uses the same excerpt renderer as the studio. Try the bundled sample or supply your own MP4 with audio. No server or provider account is necessary.
+
+[Usage and limitations](examples/README.md) · [Report a real run](https://github.com/Ai-na-line/steppe-studio/issues/new?title=Local%20export%20result&body=Version%3A%20%0AOS%20and%20FFmpeg%3A%20%0ASample%20or%20own%20video%3A%20%0AResult%3A%20%0APlayback%3A%20)
+
 ## Try the clip editor logic
 
 The smallest reproducible example creates temporary media and exercises the actual excerpt renderer. No API key, sample upload or running server is required. Use Python 3.12, FFmpeg with libx264 and FFprobe. From this checkout on Linux or macOS:

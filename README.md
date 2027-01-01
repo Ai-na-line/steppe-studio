@@ -2,6 +2,16 @@
 
 [English guide](README.en.md) · [Как помочь проекту](CONTRIBUTING.md) · [Проверка версии 5.23](docs/verification.md)
 
+### Один ролик в трёх форматах
+
+![Steppe Studio · 9:16 / 1:1 / 16:9](examples/formats.jpg)
+
+[9:16 · MP4](examples/rendered/9x16.mp4) · [1:1 · MP4](examples/rendered/1x1.mp4) · [16:9 · MP4](examples/rendered/16x9.mp4) · [FFprobe · JSON](examples/rendered/report.json)
+
+Команда `python tools/clip_local.py` создаёт три клипа по пять секунд из встроенной иллюстрации. Для своего MP4 со звуком можно указать начало и длительность фрагмента в секундах. Обработка идёт на компьютере. Видео не загружается на сервер.
+
+[Установка и пример для своего видео](examples/README.md) · [Сообщить о результате](https://github.com/Ai-na-line/steppe-studio/issues/new?title=Local%20export%20result&body=Version%3A%20%0AOS%20and%20FFmpeg%3A%20%0ASample%20or%20own%20video%3A%20%0AResult%3A%20%0APlayback%3A%20)
+
 **Быстрая проверка без ключей.** Для проверки нарезки готового видео запустите `python tools/test_excerpts.py` из корня репозитория. Нужны Python с Pydantic 2, FFmpeg и FFprobe. Тест создаёт временные файлы. Для отдельного пробного запуска панели на компьютере используйте [инструкцию](README.en.md#local-preview) и `compose.local.yaml`. Он не требует существующего тома Hermes и не запускает Tailscale.
 
 Веб-панель, в которой каждый ролик проходит 7 этапов. На каждом этапе вы видите результат и решаете, идти дальше или переделать.
