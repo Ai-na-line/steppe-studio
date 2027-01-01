@@ -37,7 +37,7 @@ from studio import inbox as mail
 from studio import journal as jr
 from studio.llm import GEMINI_KEY, post_retry
 
-VERSION = "5.19.0"
+VERSION = "5.20.0"
 BASE = Path(__file__).parent
 ROOT_DATA = Path(os.getenv("DATA_DIR", BASE / "data"))
 DATA = ROOT_DATA / "projects"
