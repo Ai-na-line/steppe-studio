@@ -346,3 +346,21 @@ summary svg{fill:none;stroke:currentColor;stroke-linecap:round;stroke-width:1.7;
 #sheet .switch input:focus-visible{outline-offset:2px}
 .horizon h2{text-shadow:0 1px 6px #0006}
 #toast{font-size:15px}
+/* Черновики, свои сцены и диагностика */
+.resumeFilm{width:100%;margin-top:12px;min-height:46px;padding:10px 14px;background:var(--tint);color:var(--gold);font-size:14px;text-align:left;justify-content:flex-start}
+.resumeFilm svg:last-child{margin-left:auto;width:16px}
+.formTools{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0 12px}
+.formTools .text{font-size:14px}
+.note,.incident{background:var(--field);border-radius:14px;padding:13px 15px;color:var(--text);font-size:14px;line-height:1.55;margin:10px 0}
+.note{max-height:24dvh;overflow:auto}
+.incident .meta{margin-bottom:6px}
+.incident p{color:var(--mute);margin:4px 0 0}
+#listen{width:100%;margin-top:12px}
+#sheet input[type=file]{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;padding:6px}
+#sheet input[type=file]::file-selector-button{border:none;background:var(--active);color:var(--text);border-radius:9px;padding:10px;font:inherit;margin-right:10px}
+#sheet form[aria-busy=true] input,#sheet form[aria-busy=true] select{pointer-events:none;opacity:.7}
+#transfer p{font-size:14px}
+.addSource{margin:2px 0 8px}
+.translation{margin:12px 0}
+.translation summary{font-weight:600}
+#ending .text,.note .text{display:flex;font-size:14px;text-align:left}

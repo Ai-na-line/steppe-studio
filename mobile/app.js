@@ -69,7 +69,16 @@ async function show() {
   await load(mine);
   if(mine!==seq)return;
   if(!r.id && returnTop)scrollTo(0,pageScroll);
-  if(!r.id){pageScroll=0;parentPage="";returnTop=false}
+  if(!r.id){
+    if(returnCard&&!r.page){
+      const card=$('.film[data-id="'+returnCard.id+'"] .cardOpen');
+      if(card && card.getClientRects().length){
+        card.focus({preventScroll:true});
+        scrollBy(0,card.getBoundingClientRect().top-returnCard.top);
+      }
+    }
+    pageScroll=0;parentPage="";returnTop=false;returnCard=null;
+  }
   if(r.id && P)jumpToFrame();
 }
 async function load(mine = seq) {
@@ -264,11 +273,13 @@ function statusOf(p){
     return result("review",err?"Сбой · "+err[1]:"Сбой","Разобраться","now",p.status?.[err?.[0]]?.msg||a.msg);
   }
   if(a.state==="stopped") return result("draft","Пауза","Продолжить");
+  const complete=states[6]==="done" && (p.status.montage.t||0)>=Math.max(...Object.values(p.status).filter(x=>x.state==="waiting").map(x=>x.t||0));
+  if(complete||a.state==="done")return result("ready","Готово","Смотреть","video");
   if(states.includes("waiting")){
     const [key,t]=STAGES[states.indexOf("waiting")];
     return result("review",t,"Проверить","now",p.status[key].msg);
   }
-  if(states[6]==="done" || a.state==="done")return result("ready","Готово","Смотреть","video");
+
   return result("draft",done?"Не завершён":"Черновик","Продолжить");
 }
 const progressBar=(s)=>`<span class="bar" aria-hidden="true">${s.states.map(v=>`<i class="${esc(v)}"></i>`).join("")}</span>`;
@@ -341,8 +352,9 @@ function drawList(){
       `<button data-do="open" data-v="${lead.id}/${next.dest}">${next.cta}${icon("arrow")}</button>`):
     hero("Моя студия","Первый ролик",`<button data-do="new">Создать проект ${icon("arrow")}</button>`);
   const counts=Object.fromEntries(Object.keys(groups).map(k=>[k,LIST.filter(p=>k==="all"|| (k==="pinned"?pins.has(p.id):statusOf(p).group===k)).length]));
-  const offset=$(".filters")?.scrollLeft;
+  const offset=$(".filters")?.scrollLeft??filterOffset;
   $("#main").innerHTML=`${searchOpen?`<div class="searchBox">${icon("search")}<input type="search" id="filmSearch" autocomplete="off" placeholder="Название или тема" aria-label="Найти проект" value="${esc(listQuery)}"></div>`:splash}
+  <button class="resumeFilm" id="resumeFilm" data-do="new" ${pendingFilm()?"":"hidden"}>${icon("edit")}Продолжить черновик ${icon("right")}</button>
   <div class="lineTitle"><h2>Проекты <small id="found"></small></h2>
   ${tool("sort","Сортировка","sort") }${tool(layout==="grid"?"list":"grid",layout==="grid"?"Список":"Сетка","layout")}</div>
   <div class="filters">${Object.entries(groups).filter(([k])=>counts[k]||k==="all"||k===listFilter).map(([k,t])=>`<button data-do="listFilter" data-v="${k}">${k==="pinned"?icon("pin"):""}${t} ${k==="all"?"":`<span>${counts[k]}</span>`}</button>`).join("")}</div>
@@ -350,7 +362,9 @@ function drawList(){
   ${films.length?"":empty("С чего начать?","Введите тему или добавьте ссылку на YouTube. Генерация запустится только по вашей команде.",`<button class="quiet" data-do="ideas">${icon("tune")}Найти идею</button>`)}
   <p id="emptySearch" hidden>Нет совпадений. <button class="text" data-do="resetList">Сбросить</button></p>`;
   filterFilms();
-  if(offset)$(".filters").scrollLeft=offset;
+  const strip=$(".filters");
+  strip.scrollLeft=offset;
+  strip.onscroll=()=>{if(strip.isConnected)filterOffset=strip.scrollLeft};
   if(focus && searchOpen){$("#filmSearch").focus({preventScroll:true});$("#filmSearch").setSelectionRange(pos,pos)}
 }
 function drawTasks(){
@@ -477,32 +491,221 @@ function moreIdeas(){
     <button type="button" data-do="inspire" data-v="${i}">Взять за основу</button></div></article>`).join("")||"Пока нет подходящих роликов.")+
     (items.length>feedIndex?`<button type="button" class="wide quiet" data-do="moreIdeas">Ещё идеи</button>`:"");
 }
-let draft={name:"",query:"",url:"",genre:"history"};
+
+/* Незавершённый ввод живёт только в этой вкладке, до выхода или перезагрузки. */
+const freshDraft=()=>({name:"",query:"",url:"",genre:"history",mode:"topic"});
+let draft=freshDraft(), editDraft=draft, filterOffset=0, returnCard=null;
+const scriptNotes = new Map();
+const pendingFilm=()=>!![draft.name,draft.query,draft.url].some(v=>v.trim());
+function draftIndicator(){
+  const button=$("#resumeFilm");
+  if(button)button.hidden=!pendingFilm();
+}
 function newFilm(url="", title="", query="", genre="history"){
-  if(url || title || query) draft={name:title.slice(0,120),url,query:query.slice(0,200),genre};
+  // Ссылка «Поделиться» и подборка идей не затирают недописанный проект.
+  const separate=!!(url||title||query);
+  editDraft=separate?{name:title.slice(0,120),url,query:query.slice(0,200),genre,mode:url?"url":"topic"}:draft;
+  const active=editDraft;
   sheet(`<h2>Новый ролик</h2>
     <div class="seg"><button type="button" data-do="creation" data-v="topic">По теме</button><button type="button" data-do="creation" data-v="url">По ссылке</button></div>
-    <label id="urlRow">Образец на YouTube<input name="url" inputmode="url" placeholder="https://youtu.be/…" value="${esc(draft.url)}"></label>
-    <label>Название проекта<input name="name" maxlength="120" value="${esc(draft.name)}" placeholder="Тайны Великого шёлкового пути"></label>
-    <label id="queryRow">Поисковый запрос, если отличается<input name="query" maxlength="200" placeholder="По умолчанию как название" value="${esc(draft.query)}"></label>
-    <button type="button" class="text" data-do="ideas">${icon("tune")}Найти идею</button>
-    <p class="mute">Создадим проект без запуска автопилота.</p>${foot("Создать")}`,async f=>{
-    const byLink=!$("#urlRow").hidden;
-    const url=f.get("url").trim(),name=f.get("name").trim(),query=f.get("query").trim()||name;
-    if(byLink?!/^https?:\/\/(www\.|m\.)?(youtube\.com|youtu\.be)\//i.test(url):!name){
+    <label id="urlRow">Образец на YouTube<input name="url" inputmode="url" placeholder="https://youtu.be/…" value="${esc(active.url)}"></label>
+    <label>Название проекта<input name="name" maxlength="120" value="${esc(active.name)}" placeholder="Путь караванов"></label>
+    <label id="queryRow">Поисковый запрос, если отличается<input name="query" maxlength="200" placeholder="По умолчанию как название" value="${esc(active.query)}"></label>
+    <div class="formTools"><button type="button" class="text" data-do="ideas">${icon("tune")}Найти идею</button>
+    <button type="button" class="text" data-do="discardFilm">Очистить</button></div>
+    <p class="mute">После создания можно вставить свой сценарий или запустить автопилот.</p>
+    ${separate?"":'<p class="mute">При закрытии формы черновик останется до перезагрузки или выхода.</p>'}
+    ${foot("Создать")}`,async f=>{
+    const byLink=active.mode==="url";
+    const link=f.get("url").trim(),name=f.get("name").trim(),query=f.get("query").trim()||name;
+    if(byLink?!/^https?:\/\/(www\.|m\.)?(youtube\.com|youtu\.be)\//i.test(link):!name){
       toast(byLink?"Вставьте ссылку на YouTube":"Введите название проекта");return false;
     }
-    const p=byLink?await api("take","POST",{url,title:name,genre:draft.genre}):await api("projects","POST",{name,query});
-    draft={name:"",query:"",url:"",genre:"history"};$("#sheet").close();openProject(p.id);
+    const mine=seq;
+    const p=byLink?await api("take","POST",{url:link,title:name,genre:active.genre}):await api("projects","POST",{name,query});
+    if(mine!==seq)return;
+    if(!separate)draft=freshDraft();
+    editDraft=draft;listFilter="all";listQuery="";searchOpen=false;filterOffset=0;
+    $("#sheet").close();openProject(p.id);
   });
-  creation(draft.url?"url":"topic");
+  creation(active.mode);
+}
+function discardFilm(){
+  const form=$("#sheet form");
+  Object.assign(editDraft,freshDraft());
+  for(const k of ["url","name","query"])form.elements[k].value="";
+  creation("topic");draftIndicator();form.elements.name.focus();
 }
 function creation(v){
+  editDraft.mode=v;
   $("#urlRow").hidden=v!=="url";$("#queryRow").hidden=v==="url";
   for(const b of document.querySelectorAll('[data-do="creation"]'))b.setAttribute("aria-pressed",String(v===b.dataset.v));
 }
 
+/* Вставка текста не вызывает модель. Не изменяем уже существующий сценарий. */
+function splitScenes(text){
+  return text.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
+}
+function importText(){
+  if(!P || P.script || busy())return toast("Откройте проект без сценария и активных задач");
+  const pid=P.id, memo=scriptNotes.get(pid)||{};
+  sheet(`<h2>Свой сценарий</h2>
+    <p class="mute">Вставьте текст диктора на английском. Каждая непустая строка станет сценой. У новой сцены будет один план.</p>
+    <label>Реплики<textarea id="sceneText" name="lines" rows="7" required placeholder="The sun rises above the mountains.&#10;A caravan heads into the valley.">${esc(memo.text||"")}</textarea></label>
+    <div class="formTools"><button class="text" type="button" id="sentences">Разбить по фразам</button>
+    <button class="text" type="button" id="undoBreak" hidden>Отменить</button></div>
+    <div class="note" id="duration" role="status"></div>
+    <details class="translation" ${memo.trans?"open":""}><summary>Добавить свой перевод</summary>
+    <label>Язык перевода<select name="locale">${Object.entries(CFG.voices).filter(([k])=>k!=="en").map(([k,t])=>`<option value="${esc(k)}" ${k===(memo.locale||"ru")?"selected":""}>${esc(t)}</option>`).join("")}</select></label>
+    <label>Одна строка на каждую английскую реплику<textarea name="trans" rows="4">${esc(memo.trans)}</textarea></label>
+    <p class="mute">Готовые переводы студия использует при озвучке выбранного языка.</p></details>
+    <p class="mute">Сценарий сохранится без генерации. Вкладка «Кадры» позволит добавить свои фото, видео и голос.</p>
+    ${foot("Добавить сцены")}`,async f=>{
+    const lines=splitScenes(f.get("lines"));
+    if(!lines.length)throw Error("Введите хотя бы одну реплику");
+    if(lines.length>999)throw Error("В одном проекте до 999 сцен");
+    if(lines.some(s=>s.length>1000))throw Error("Разделите реплики длиннее 1000 символов на несколько сцен");
+    const translated=splitScenes(f.get("trans")||""),locale=f.get("locale");
+    if(translated.length && translated.length!==lines.length)throw Error("Строк в переводе должно быть столько же, сколько в сценарии");
+    if(translated.length && (!locale||translated.some(t=>t.length>1000)))throw Error("Проверьте язык и длину перевода. До 1000 символов на строку.");
+    if(translated.length && lines.some((t,i)=>translated[lines.indexOf(t)]!==translated[i]))throw Error("У одинаковых реплик должны совпадать переводы");
+    const fresh=await api("projects/"+pid);
+    if(P?.id!==pid||fresh.script||fresh.running?.length||fresh.autopilot?.state==="running")throw Error("Проект уже изменился. Скопируйте текст и проверьте проект.");
+    const script={title:fresh.name,scenes:lines.map((narration,i)=>({narration,...(translated.length?{["narration_"+locale]:translated[i]}:{}),image_prompt:narration,motion_prompt:"Slow cinematic camera movement, natural light."}))};
+    await api(`projects/${pid}/script/import`,"POST",{script});
+    scriptNotes.delete(pid);
+    if(P?.id===pid){await load();if(P?.id===pid && tab!=="script")go("script")}
+  });
+  const field=$("#sceneText"), undo=$("#undoBreak");
+  let before="";
+  function summary(){
+    const scenes=splitScenes(field.value), long=scenes.filter(l=>narrationTime(l)>14).length;
+    const {trans,locale}=field.form.elements;
+    if(scenes.length||trans.value)scriptNotes.set(pid,{text:field.value,trans:trans.value,locale:locale.value});else scriptNotes.delete(pid);
+    const sec=narrationTime(scenes.join(" "));
+    $("#duration").textContent=`${plural(scenes.length,"сцена","сцены","сцен")} · ≈ ${Math.floor(sec/60)}:${lz(sec%60)} при 150 словах/мин${long?" · Длинных реплик: "+long:""}`;
+  }
+  field.form.elements.trans.oninput=field.form.elements.locale.onchange=summary;
+  field.oninput=()=>{undo.hidden=true;summary()};
+  $("#sentences").onclick=()=>{
+    if(!field.value.trim())return;
+    before=field.value;
+    const split=typeof Intl.Segmenter==="function"?new Intl.Segmenter("en",{granularity:"sentence"}):null;
+    field.value=splitScenes(before).flatMap(s=>split?Array.from(split.segment(s),x=>x.segment.trim()):s.split(/(?<=[.?!])\s+/)).join("\n");
+    undo.hidden=field.value===before;summary();
+  };
+  undo.onclick=()=>{field.value=before;undo.hidden=true;summary()};
+  summary();
+}
 
+function materialsButton(){
+  return `<button class="wide quiet addSource" data-do="materials" ${busy()?"disabled":""}>${icon("new")}Свои кадры и голос</button>`;
+}
+function materials(k){
+  if(busy()||!P.script)return;
+  const pid=P.id, shots=allShots();
+  const target=shots.find(h=>h.key===k)||shots.find(h=>!clipOf(h.key)&&!hasImage(h.key))||shots[0];
+  const options=shots.map(h=>`<option value="${h.key}" ${target===h?"selected":""}>${shotName(h)}${clipOf(h.key)?" · клип":hasImage(h.key)?" · кадр":""}</option>`).join("");
+  sheet(`<h2>Свои материалы</h2><label>Куда добавить<select name="plan">${options}</select></label>
+    <p id="lineNote" class="note"></p>
+    <label>Фото или клип для этого плана<input type="file" name="visual" accept="video/mp4,video/quicktime,video/webm,image/png,image/jpeg,image/webp"></label>
+    <label>Запись голоса для всей сцены<input type="file" name="speech" accept=".mp3,.wav,.m4a,.flac"></label>
+    <label id="speechLang" hidden>Язык записи<select name="language">${Object.entries(CFG.voices).map(([l,t])=>`<option value="${esc(l)}">${esc(t)}</option>`).join("")}</select></label>
+    <audio id="listen" controls hidden></audio>
+    <p class="mute" id="changeNote"></p>
+    <div id="transfer" role="status" hidden><progress max="100"></progress><p></p></div>
+    ${foot("Загрузить")}`,async form=>{
+      const h=shots.find(t=>t.key===form.get("plan")), pic=form.get("visual"), audio=form.get("speech"), lang=form.get("language");
+      if(!pic.name&&!audio.name)throw Error("Выберите файл");
+      const data=new FormData();
+      if(pic.name){
+        const ext=EXT[pic.type]||pic.name.match(/\.(mp4|mov|webm|png|jpe?g|webp)$/i)?.[0]?.toLowerCase();
+        if(!ext)throw Error("Фото в PNG, JPG или WebP. Видео в MP4, MOV или WebM.");
+        data.append("files",pic,`scene-${h.key.replace("_","-")}${ext}`);
+      }
+      if(audio.name){
+        const ext=audio.name.match(/\.(wav|mp3|m4a|flac)$/i)?.[0]?.toLowerCase();
+        if(!ext)throw Error("Нужен звук в WAV, MP3, M4A или FLAC");
+        data.append("files",audio,`voice-${lang}-${pad(h.n)}${ext}`);
+      }
+      const fresh=await api("projects/"+pid);
+      if(P?.id!==pid||fresh.running?.length||fresh.autopilot?.state==="running"||JSON.stringify(fresh.script)!==baseline)
+        throw Error("Проект изменился или занят. Откройте сцену заново.");
+      const area=$("#transfer");area.hidden=false;
+      const progress=area.querySelector("progress"), status=area.querySelector("p");
+      const result=await sendMaterials(pid,data,n=>{
+        progress.value=n;status.textContent=n<100?`Загрузка · ${n}%`:"Студия проверяет файлы…";
+      });
+      if(P?.id!==pid)return;
+      frameFilter="all";await load();
+      if(result.skipped?.length){
+        area.hidden=false;
+        status.textContent=`Загружено: ${result.placed?.length||0}. Пропущено: ${result.skipped.join(", ")}`;
+        if(result.placed?.some(x=>x.file.startsWith("scene-")))fields.visual.value="";
+        if(result.placed?.some(x=>x.file.startsWith("voice-")))fields.speech.value="";
+        return false;
+      }
+      toast(`Сцена ${h.n} · загружено файлов: ${result.placed?.length||0}`);
+    });
+  const fields=$("#sheet form").elements, baseline=JSON.stringify(P.script), player=$("#listen");
+  let objectURL="";
+  function cleanup(){
+    player.pause();player.removeAttribute("src");player.hidden=true;
+    if(objectURL)URL.revokeObjectURL(objectURL);objectURL="";
+  }
+  $("#sheet").addEventListener("close",cleanup,{once:true});
+  function describe(){
+    const h=shots.find(x=>x.key===fields.plan.value);
+    $("#lineNote").textContent=h.text;
+    $("#speechLang").hidden=!fields.speech.files.length;
+    $("#changeNote").textContent="Новый файл заменит прежний того же типа. Клип имеет приоритет над изображением. Для записи не на английском нужен перевод реплики в проекте.";
+    $("#transfer").hidden=true;
+  }
+  fields.speech.onchange=()=>{
+    cleanup();const f=fields.speech.files[0];
+    if(f){objectURL=URL.createObjectURL(f);player.src=objectURL;player.hidden=false}
+    describe();
+  };
+  fields.plan.onchange=fields.visual.onchange=describe;describe();
+}
+function sendMaterials(pid,data,progress){
+  return new Promise((resolve,reject)=>{
+    const req=new XMLHttpRequest();
+    req.open("POST",`/api/projects/${pid}/media`);
+    req.setRequestHeader("X-Studio-App","1");
+    req.responseType="json";
+    req.upload.onprogress=e=>{if(e.lengthComputable)progress(Math.round(e.loaded/e.total*100))};
+    req.onerror=()=>reject(Error("Связь прервалась. Проверьте план перед повтором."));
+    req.onload=()=>{
+      if(req.status===401)return reject(new Locked());
+      if(req.status!==200||!Array.isArray(req.response?.placed))return reject(Error(req.response?.detail||"Ошибка загрузки"));
+      resolve(req.response);
+    };
+    req.send(data);
+  });
+}
+
+/* По запросу пользователя, без копирования ключей и трассировок в интерфейс. */
+async function studioHealth(){
+  const mine=seq, source=$("#sheet form");
+  const [state,report]=await Promise.all([fetch("/healthz",{cache:"no-store"}).then(r=>{if(!r.ok)throw Error("Сервер недоступен");return r.json()}),api("journal?limit=12")]);
+  if(mine!==seq||!source.isConnected||!$("#sheet").open)return;
+  const h=report.health, rows=report.rows.filter(x=>x.level==="error"||x.level==="warn");
+  const when=t=>new Date(t*1000).toLocaleString("ru-RU",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"});
+  const stat=(label,value)=>`<div class="stat"><b>${esc(label)}</b><span>${esc(value)}</span></div>`;
+  sheet(`<h2>Состояние студии</h2>
+    <div class="meta"><span class="signal ${state.ok?"ready":"review"}">${state.ok?"Сервер на связи":"Нужно проверить"}</span>${when(report.now)}</div>
+    ${stat("Сервер",state.version)}${stat("Активные задачи",state.active_jobs)}
+    ${stat("Память студии",h.studio+" МБ"+(h.limit?" из "+h.limit+" МБ":""))}
+    ${h.limit?`<progress aria-label="Память" max="${Number(h.limit)}" value="${Number(h.studio)}"></progress>`:""}
+    ${stat("Доступно на сервере",h.free+" МБ")}
+    ${stat("Поиск адресов DNS",h.dns==null?"Пока нет данных":h.dns?"Работает":"Ошибка")}
+    ${stat("Запуск",when(h.began))}
+    <h3>Последние замечания</h3>
+    ${rows.map(x=>`<article class="incident"><div class="meta">${esc(x.src)} · ${when(x.last)}</div><b>${esc(x.who)}</b><p>${esc(x.tip||"Проверьте журнал в полной версии.")}</p>
+      ${/^[a-f0-9]{8}$/.test(x.pid)?`<button type="button" class="text" data-do="open" data-v="${x.pid}">К проекту ${icon("arrow")}</button>`:""}</article>`).join("")||'<p class="mute">В последних 12 записях нет ошибок и предупреждений.</p>'}
+    <div class="row"><button type="button" class="quiet" data-do="studioHealth">Обновить</button><button type="submit">Готово</button></div>`,()=>{});
+}
 
 const LOOKS={
   film:["Кино","Движение камеры, мягкая музыка и звук сцены",{motion:true,look:true,score:true,subs:false,cards:true,score_vol:.23,ambience:.3}],
@@ -518,6 +721,7 @@ function lookSheet(){
   sheet(`<h2>Стиль монтажа</h2><p class="mute">Выберите основу или настройте всё вручную. Настройки применятся при следующем монтаже.</p>
     <div class="looks">${Object.entries(LOOKS).map(([k,[t,desc]],i)=>`<button type="button" data-do="preset" data-v="${k}" aria-pressed="false"><img alt="" src="${landscape([0,1,3][i],true)}"><b>${t}</b></button>`).join("")}</div>
     <p id="lookHint" class="mute" aria-live="polite">Текущие настройки проекта</p>
+    <div id="ending" class="note"></div>
     <h3>Изображение</h3>
     ${Object.entries(lookFlags).map(([k,t])=>`${k==="score"?"<h3>Звук</h3>":""}<label class="check switch">${t}<input type="checkbox" name="${k}" ${original[k]?"checked":""}></label>`).join("")}
     ${range("score_vol","Музыка студии",5)}${range("ambience","Звук клипов",0)}
@@ -534,7 +738,12 @@ function lookSheet(){
     });
   syncLevels();
 }
+function outroSeconds(look){return look?.titles?(look.cta?14:6):0}
 function syncLevels(){
+  const fields=$("#sheet form").elements;
+  const sec=outroSeconds({titles:fields.titles.checked,cta:fields.cta.checked});
+  $("#ending").innerHTML=sec?`Финальная заставка добавит <b>${sec} сек.</b>${fields.credits.value.trim()?"":" В стандартных титрах указано использование ИИ."}
+    <button type="button" class="text" data-do="noOutro">Отключить заголовки и титры</button>`:"Без заголовков и финальной заставки.";
   for(const el of document.querySelectorAll('#sheet [type="range"]'))$("#sheet output[for="+el.id+"]").value=el.value+"%";
 }
 function preset(key){
@@ -597,14 +806,14 @@ function findScenes(){
 }
 function framesPanel(){
   const all=allShots(), have=all.filter(h=>hasImage(h.key)||clipOf(h.key)), bad=badFrames(), stale=P.stale_shots||[];
-  if(!have.length)return empty("Кадров пока нет","Они появятся по мере отрисовки.",`<button data-do="tab" data-v="now">К обзору</button>`);
+  if(!have.length)return P.script?empty("Добавьте первый кадр","Выберите план, прикрепите фото или видео и запись голоса. Можно добавить только один файл.",materialsButton()):empty("Начните со сценария","Затем здесь появятся планы для загрузки.",`<button data-do="tab" data-v="script">К сценарию</button>`);
   const sets={all:have,issues:have.filter(h=>bad.includes(h.key)||stale.includes(h.key)),clip:have.filter(h=>clipOf(h.key)),still:have.filter(h=>!clipOf(h.key))};
   if(!sets[frameFilter]?.length)frameFilter="all";
   const list=sets[frameFilter];
   const grid=getPref("frames","grid")==="grid" && frameFilter!=="issues";
   return `<div class="lineTitle"><h2>Кадры <small>${have.length}/${all.length}</small></h2>${frameFilter==="issues"?"":tool(grid?"list":"grid",grid?"Подробно":"Сетка","frameLayout")}</div>
   <div class="filters">${Object.entries({all:"Все",issues:"Проверить",clip:"Клипы",still:"Без клипа"}).filter(([k])=>sets[k].length).map(([k,t])=>`<button data-do="filter" data-v="${k}" aria-pressed="${k===frameFilter}">${t} <span>${sets[k].length}</span></button>`).join("")}</div>
-  <div class="story ${grid?"tiles":""}">${list.map(h=>{
+  ${materialsButton()}<div class="story ${grid?"tiles":""}">${list.map(h=>{
     const k=h.key,flaw=bad.includes(k),clip=clipOf(k),old=stale.includes(k), name=shotName(h),problem=P.frames?.[k]?.problems?.map(q=>q.what).join("; ");
     const controls=`<div class="row">${flaw?`<button class="quiet" data-do="accept" data-v="${k}" ${busy()?"disabled":""}>Кадр годится</button>`:""}<button class="quiet" data-do="redraw" data-v="${k}" ${busy()?"disabled":""}>Перерисовать</button><button class="quiet" data-do="more" data-v="${k}">Клип</button></div>`;
     return `<article class="shot ${flaw||old?"flaw":""}" id="shot-${k}"><button class="pic" data-do="view" data-v="${k}" aria-label="Открыть: ${name}">
@@ -681,7 +890,11 @@ function vNow() {
   } else if (a.state == "stopped") {
     title = "Остановлено вами"; note = "Всё готовое сохранилось. Команда продолжит с того же места."; buttons = start("Продолжить работу");
   } else if (P.outputs.length) { title = P.youtube && P.youtube.id ? "Ролик на YouTube" : "Ролик готов"; buttons = `<button data-do="tab" data-v="video">Смотреть видео</button><button class="quiet" data-do="launch">Доделать недостающее</button>`; }
-  else { title = "Команда готова начать"; note = P.video ? "Образец: " + (P.video.title || P.video.url) : "Образец команда найдёт на YouTube сама."; buttons = start("Запустить команду"); }
+  else if(P.script){
+    title="Сценарий в проекте";note="Можно загрузить свои материалы или продолжить с автопилотом.";
+    buttons=`<button data-do="materials">Кадры и голос</button><button class="quiet" data-do="launch">Автопилот</button>`;
+  }
+  else { title = "Команда готова начать"; note = P.video ? "Образец: " + (P.video.title || P.video.url) : "Образец команда найдёт на YouTube сама."; buttons = start("Запустить команду")+`<button class="quiet" data-do="importText">Свой сценарий</button>`; }
   return `<section class="now ${cls}"><strong>${title}</strong>${note ? `<p>${esc(note)}</p>` : ""}<div class="mute">По журналу ≈ ${usd(P.spent_usd)}</div>${buttons ? `<div class="row">${buttons}</div>` : ""}</section>
   ${projectTools()}${production()}<h2 class="stageTitle">Этапы</h2><ul class="steps">${STAGES.map(([k, t]) => `<li class="${S[k].state}"><span>${t}</span>${["script","images","scenes","montage"].includes(k)?tool("right","Открыть раздел «"+t+"»","tab",({script:"script",images:"frames",scenes:"frames",montage:"video"})[k]):""}<span class="mute">${esc(S[k].msg || ({todo: "ещё не начат", done: "готово", running: "идёт работа", error: "ошибка", waiting: "ждёт"})[S[k].state])}</span></li>`).join("")}</ul>
   <details id="log" ${logOpen ? "open" : ""}><summary>Журнал</summary><pre>${esc((P.log || []).slice().reverse().join("\n")) || "Пока пусто"}</pre></details>
@@ -698,13 +911,13 @@ function approveBox(what, text) {
 // scriptEn: показать английский текст диктора вместо русского
 function vScript() {
   const s = P.script, ru = P.ru || {lines: {}, chapters: {}, edited: []}, has = Object.keys(ru.lines).length > 0, inRu = has && !scriptEn;
-  if (!s) return empty("Сценария ещё нет","Он появится после исследования темы.",`<button class="quiet" data-do="tab" data-v="now">К обзору</button>`);
+  if (!s) return empty("Сценария ещё нет","Запустите автопилот из обзора или добавьте свои реплики.",`<button data-do="importText" ${busy()?"disabled":""}>${scriptNotes.has(P.id)?"Продолжить черновик":"Вставить текст"}</button>`);
   const rv = P.review, bad = P.fact_problems || [], ids = new Set(bad.map(b => b.id).filter(Boolean)), claims = ((P.facts || {}).claims || []).filter(c => ids.has(c.id));
   const unseen = [...new Set(bad.filter(b => b.why == "не проверена").map(b => b.n))], cites = [...new Set(bad.filter(b => b.cite).map(b => b.n))], fixes = Object.keys((P.facts || {}).fixes || {}).filter(n => claims.some(c => c.n == n));
   const dis = busy() ? "disabled" : "";
   let ch = "";
   return `<h2>${esc(s.title_ru || s.title)}</h2>${s.title_ru ? `<p class="mute">${esc(s.title)}</p>` : ""}
-  <p class="mute">${plural(s.scenes.length, "сцена", "сцены", "сцен")}, около ${Math.max(1, Math.round((s.est_seconds || 0) / 60))} мин${rv ? `. Оценка редактора ${esc(rv.score)} из 10` : ""}</p>
+  <p class="mute">${plural(s.scenes.length, "сцена", "сцены", "сцен")}, ≈ ${Math.floor((s.est_seconds||0)/60)}:${lz(Math.round(s.est_seconds||0)%60)}${rv ? `. Оценка редактора ${esc(rv.score)} из 10` : ""}</p>
   ${rv && rv.verdict ? `<p>${esc(rv.verdict)}</p>` : ""}
   ${bad.length && P.fact_gate ? `<h2>Факты требуют внимания</h2>
     ${unseen.length ? `<p>Не проверены сцены: ${unseen.join(", ")}.</p><button class="quiet" data-do="facts" ${dis}>Проверить историю</button>` : ""}
@@ -863,6 +1076,9 @@ const foot = (t, cls = "") => `<div class="row"><button type="button" class="qui
 const ask = (title, text, yes, fn) => sheet(`<h2>${title}</h2><p>${text}</p>${foot(yes)}`, fn);
 
 function login() {
+  editDraft=draft=freshDraft();scriptNotes.clear();sourceFeed=null;
+  listQuery="";listFilter="all";searchOpen=false;filterOffset=0;returnCard=null;
+  parentPage="";pageScroll=0;returnTop=false;requestedKey="";
   clearTimeout(timer); seq++; P = null; drawn = "";
   for (const d of ["#sheet", "#viewer"]) if ($(d).open) $(d).close();
   LIST=null;TUBE=null;queueData=null;CFG=null;
@@ -969,7 +1185,8 @@ function menu() {
   <div class="seg">${[["dark","Тёмное"],["light","Светлое"],["auto","Авто"]].map(([k,v])=>`<button type="button" data-do="theme" data-v="${k}" aria-pressed="${getPref("theme","dark")===k}">${v}</button>`).join("")}</div>
   <h2>Уведомления</h2><p class="mute">${why || (pushOn ? "Включены. Студия сообщит, когда нужно ваше решение, ролик готов или работа остановилась." : "Студия сообщит, когда нужно ваше решение, ролик готов или работа остановилась.")}</p>
   ${why ? "" : `<button type="button" class="wide ${pushOn ? "quiet" : ""}" data-do="${pushOn ? "pushOff" : "pushOn"}">${pushOn ? "Выключить уведомления" : "Включить уведомления"}</button>`}
-  <h2>Студия</h2><p class="mute">Мобильная версия 5.22 · Сервер ${esc(CFG.version)}</p><div class="row"><a class="btn quiet" href="/">Полная версия</a><button type="button" class="quiet" data-do="logout">Выйти</button></div><div class="row"><button type="submit" class="quiet">Закрыть</button></div>`, () => {});
+  <h2>Студия</h2><p class="mute">Мобильная версия 5.22.1 · Сервер ${esc(CFG.version)}</p>
+  <button type="button" class="quiet wide" data-do="studioHealth">${icon("refresh")}Состояние студии</button><div class="row"><a class="btn quiet" href="/">Полная версия</a><button type="button" class="quiet" data-do="logout">Выйти</button></div><div class="row"><button type="submit" class="quiet">Закрыть</button></div>`, () => {});
 }
 
 async function copy(t) {
@@ -982,6 +1199,11 @@ async function copy(t) {
 
 function openProject(v){
   parentPage=route().page||"";pageScroll=scrollY;
+  if(!parentPage){
+    filterOffset=$(".filters")?.scrollLeft||0;
+    const id=v.split("/")[0],card=$('.film[data-id="'+id+'"] .cardOpen');
+    returnCard=card&&card.getBoundingClientRect().top>0&&card.getBoundingClientRect().top<innerHeight?{id,top:card.getBoundingClientRect().top}:null;
+  }
   pref("last",v.split("/")[0]);location.hash=v;
 }
 function home(){
@@ -1030,6 +1252,8 @@ function singleStage(stage){
     <p class="mute">${voice?"Студия озвучит новые и изменённые сцены. Перевод и синтез речи могут быть платными.":"Используются текущие кадры, оформление и звук. Готовый видеофайл выбранного языка будет заменён. Публикация не запустится."}</p>
     <label>Язык<select name="lang">${langs.map(([k,t])=>`<option value="${esc(k)}" ${k===current?"selected":""}>${esc(t)}</option>`).join("")}</select></label>
     ${voice?`<p class="mute">Английский диктор · ${esc(CFG.narrators?.[P.narrator]||P.narrator)}</p>`:""}
+    ${voice?"":`<div class="note">${outroSeconds(P.look)?"Финальная заставка добавит "+outroSeconds(P.look)+" сек.":"Без финальной заставки."}
+      <button class="text" type="button" data-do="look">Стиль монтажа</button></div>`}
     ${foot(voice?"Озвучить":"Начать монтаж")}`,async f=>{
       if(P?.id!==pid||busy())throw Error("Проект занят. Повторите позже.");
       const lang=f.get("lang");
@@ -1063,7 +1287,11 @@ document.addEventListener("toggle",e=>{if(e.target.id==="production"&&e.target.i
 const workspaceOps={
   seek, narrator:narratorSheet,single:singleStage,
   mockFeed,
-  ...queueOps,
+  noOutro:()=>{
+    const toggle=$("#sheet form").elements.titles;
+    toggle.checked=false; toggle.dispatchEvent(new Event("input",{bubbles:true}));
+  },
+  ...queueOps, discardFilm, importText, materials, studioHealth,
   actions, sort:sortSheet, ledger, ideas, moreIdeas, creation, preset, look:lookSheet,check:readyCheck,
   inspire:i=>{const ref=sourceFeed.items[i];newFilm(ref.url,ref.title,"",sourceFeed.genre)},
   layout:()=>{layout=layout==="list"?"grid":"list";pref("layout",layout);drawList()},
@@ -1112,7 +1340,8 @@ document.addEventListener("input",e=>{
   if(t.id==="filmSearch"){listQuery=t.value;filterFilms()}
   if(t.id==="sceneSearch"){sceneQuery=t.value;findScenes()}
   if(t.closest("#sheet")){
-    if($("#urlRow")&&["url","name","query"].includes(t.name))draft[t.name]=t.value;
+    if($("#urlRow")&&["url","name","query"].includes(t.name))editDraft[t.name]=t.value;
+    if($("#urlRow"))draftIndicator();
     if(t.name==="t")editorHint();
     if($("#launchHint"))launchHint();
     if($("#lookHint")){
