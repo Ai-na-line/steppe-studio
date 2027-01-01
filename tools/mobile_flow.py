@@ -163,6 +163,63 @@ def run(browser, gate):
                     assert {"audio","video"} <= {x["codec_type"] for x in info["streams"]}
                     assert 2 < float(info["format"]["duration"]) < 6
                     print("PASS isolated render", info)
+                    original = out.read_bytes()
+                    click("excerpts", "en")
+                    expect(page.locator("#cutPicks button")).to_have_count(1)
+                    page.click('#cutPlay')
+                    page.wait_for_function("document.querySelector('#cutFrame video').currentTime > 0.15")
+                    page.click('#cutPlay')
+                    page.click('[data-kind=pane][data-key=text]')
+                    page.fill('#cutQuery', 'move')
+                    expect(page.locator('#cutRows button:visible')).to_have_count(1)
+                    page.click('#cutRows button:visible')
+                    expect(page.locator('#cutWhich')).to_contain_text('Сцена 2')
+                    page.click('[data-kind=pane][data-key=look]')
+                    page.click('[data-kind=layout][data-key=crop]')
+                    page.click('[data-kind=captions][data-key=gold]')
+                    page.fill("#cutName", "Телефон")
+                    page.click('#cutSave')
+                    expect(page.locator('#cutStyle')).to_contain_text('Телефон')
+                    page.click('[data-kind=ratio][data-key="1:1"]')
+                    page.select_option('#cutStyle', '0')
+                    expect(page.locator('#cutRatio')).to_have_text('9:16')
+                    assert page.evaluate("document.querySelector('#sheet').scrollWidth <= document.querySelector('#sheet').clientWidth")
+                    with page.expect_response(lambda r: r.url.endswith("/excerpts/en") and r.request.method=="POST") as response:
+                        save()
+                    assert response.value.ok
+                    expect(page.locator(".cutShelf article")).to_have_count(1, timeout=30000)
+                    data = ctx.request.get(origin+"/api/projects/"+pid).json()
+                    item = data["excerpts"][0]
+                    assert item["first"] == item["last"] == 1 and item["captions"] == "gold"
+                    mp4 = out.parent/item["file"]
+                    srt = out.parent/item["srt"]
+                    lines = srt.read_text("utf8")
+                    assert "00:00:00,000" in lines and "move" in lines and "left" not in lines
+                    info = json.loads(sp.check_output(["ffprobe", "-v", "error", "-show_entries",
+                        "stream=codec_type,width,height:format=duration", "-of", "json", str(mp4)]))
+                    assert {"audio","video"} <= {x["codec_type"] for x in info["streams"]}
+                    assert (info["streams"][0]["width"], info["streams"][0]["height"]) == (1080,1920)
+                    assert abs(float(info["format"]["duration"])-data["timings"]["en"][1]) < .25
+                    assert out.read_bytes() == original
+                    click("cutDelete")
+                    save()
+                    expect(page.locator(".cutShelf article")).to_have_count(0)
+                    assert not mp4.exists() and not srt.exists() and out.read_bytes() == original
+                    print("PASS clip by transcript, preset, isolated export and delete", info)
+                    url = origin + "/api/projects/" + pid + "/excerpts/en"
+                    params = {"source":item["source"], "ratio":"1:1", "captions":"off",
+                              "spans":[{"first":0, "last":0}, {"first":1, "last":1}, {"first":0, "last":1}]}
+                    assert ctx.request.post(url, data={**params, "source":"0"*24}).status == 409
+                    assert ctx.request.post(url, data=params).json()["count"] == 3
+                    for _ in range(180):
+                        latest = ctx.request.get(origin+"/api/projects/"+pid).json()
+                        if "excerpts" not in latest["running"]:
+                            break
+                        time.sleep(.25)
+                    assert latest["excerpt_job"] == {"state":"done", "total":3}, latest["excerpt_job"]
+                    assert len(latest["excerpts"]) == len(list(out.parent.glob("clip-*.mp4"))) == 3
+                    assert out.read_bytes() == original
+                    print("PASS three-clip batch and rejection of stale timeline")
                 assert not errors,errors
             except Exception:
                 print("Page errors", errors)

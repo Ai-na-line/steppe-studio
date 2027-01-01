@@ -1,6 +1,6 @@
 // Без связи открывается сама программа. Данные студии (/api, /files) в телефоне не хранятся.
 const CACHE = "studio-shell";
-const SHELL = ["./", "app.css", "app.js", "manifest.json", "icon-192.png"];
+const SHELL = ["./", "app.css", "app.js", "excerpts.js", "manifest.json", "icon-192.png"];
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)));
   self.skipWaiting();

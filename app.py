@@ -35,9 +35,10 @@ from studio import voice as narrator
 from studio import cite, clipq, cover, cut, facts, feed, helpers, llm, maps, mobile, motion, pack, publish, push, quality, shorts, shots, smart, score
 from studio import inbox as mail
 from studio import journal as jr
+from studio import excerpts
 from studio.llm import GEMINI_KEY, post_retry
 
-VERSION = "5.20.0"
+VERSION = "5.23.0"
 BASE = Path(__file__).parent
 ROOT_DATA = Path(os.getenv("DATA_DIR", BASE / "data"))
 DATA = ROOT_DATA / "projects"
@@ -313,6 +314,9 @@ def launch(bg: BackgroundTasks | None, pid: str, stage: str, fn, *args, msg="в 
     key = key or stage
     if (pid, "autopilot") in ACTIVE and key != "autopilot":
         raise HTTPException(409, "Идёт автопилот — дождитесь его или остановите")
+    if ((key in ("montage", "autopilot") and (pid, "excerpts") in ACTIVE)
+            or (key == "excerpts" and (pid, "montage") in ACTIVE)):
+        raise HTTPException(409, "Дождитесь окончания нарезки или монтажа.")
     if (pid, key) in ACTIVE:
         raise HTTPException(409, "Этот этап уже выполняется")
     ACTIVE.add((pid, key))
@@ -1787,6 +1791,8 @@ def run_montage(pid: str, langs: list):
             chs = smart.chapters(scenes, durs)
 
             def f(p):
+                p.setdefault("film_meta", {})[lang] = {
+                    "source": excerpts.fingerprint(out, lang, durs), "burned": lk.subs}
                 p.setdefault("timings", {})[lang] = durs
                 p.setdefault("chapters", {})[lang] = chs
                 p.setdefault("cues", {})[lang] = [[bool(t), round(x, 3)] for t, x in parts]     # для субтитров на других языках
@@ -3081,6 +3087,66 @@ def make_covers(pid: str, lang: str, bg: BackgroundTasks):
     if not (pdir(pid) / "output" / "thumbnail.png").exists():
         raise HTTPException(400, "Сначала нарисуйте фон обложки")
     launch(bg, pid, "montage", run_covers, lang, msg="обложка в очереди")
+    return {"ok": True}
+
+
+def _excerpt_film(pid: str, lang: str):
+    check_langs([lang])
+    if {(pid, "autopilot"), (pid, "montage")} & ACTIVE:
+        raise HTTPException(409, "Дождитесь завершения монтажа.")
+    p = load(pid)
+    try:
+        film = excerpts.timeline(p, pdir(pid) / "output", lang)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return film, p["timings"][lang]
+
+
+@app.get("/api/projects/{pid}/excerpts/{lang}")
+def excerpt_film(pid: str, lang: str):
+    film, _ = _excerpt_film(pid, lang)
+    return film
+
+
+def run_excerpts(pid: str, lang: str, req: excerpts.Export, film: dict, durs: list):
+    out = pdir(pid) / "output"
+    total = len(req.spans)
+    try:
+        for index, span in enumerate(req.spans, 1):
+            mutate(pid, lambda p: p.update(excerpt_job={"state": "running", "index": index, "total": total}))
+            item = excerpts.render(out, lang, film, req, span, durs)
+            try:
+                mutate(pid, lambda p: p.setdefault("excerpts", []).insert(0, item))
+            except Exception:
+                excerpts.discard(out, item["id"])
+                raise
+        mutate(pid, lambda p: p.update(excerpt_job={"state": "done", "total": total}))
+        log(pid, f"Клипы из фильма {lang} · {req.ratio} · готово {total}")
+    except Exception as exc:
+        msg = str(exc) if isinstance(exc, ValueError) else "Не удалось собрать клип. Проверьте исходное видео и свободное место."
+        JOURNAL.error("Нарезка", exc, pid)
+        mutate(pid, lambda p: p.update(excerpt_job={"state": "error", "msg": msg}))
+
+
+@app.post("/api/projects/{pid}/excerpts/{lang}")
+async def export_excerpts(pid: str, lang: str, req: excerpts.Export, bg: BackgroundTasks):
+    film, durs = await asyncio.to_thread(_excerpt_film, pid, lang)
+    try:
+        excerpts.validate(req, film)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    launch(bg, pid, "", run_excerpts, lang, req, film, durs, key="excerpts")
+    return {"ok": True, "count": len(req.spans)}
+
+
+@app.delete("/api/projects/{pid}/excerpts/{uid}")
+def delete_excerpt(pid: str, uid: str):
+    def remove(p):
+        if not re.fullmatch("[0-9a-f]{32}", uid) or not any(x["id"] == uid for x in p.get("excerpts", [])):
+            raise HTTPException(404, "Такого клипа нет")
+        p["excerpts"] = [x for x in p["excerpts"] if x["id"] != uid]
+    mutate(pid, remove)
+    excerpts.discard(pdir(pid) / "output", uid)
     return {"ok": True}
 
 

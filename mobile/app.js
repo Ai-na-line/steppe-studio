@@ -14,12 +14,19 @@ let CFG = null, P = null, LIST = null, tab = "now", scriptEn = false, logOpen = 
 class Offline extends Error {}
 class Locked extends Error {}
 async function api(path, method = "GET", body) {
-  let r;
+  let r, j;
+  // Do not repeat writes or time out long-running server actions.
+  const control=new AbortController();
+  const wait=method==="GET" && /^(config|projects(\/[a-f0-9]{8})?|clip-queue|youtube)$/.test(path);
+  const alarm=wait?setTimeout(()=>control.abort(),12000):0;
   try {
-    r = await fetch("/api/" + path, {method, headers: {"X-Studio-App": "1", ...(body ? {"Content-Type": "application/json"} : {})}, body: body && JSON.stringify(body)});
-  } catch { $("#offline").hidden = false; throw new Offline("Нет связи со студией"); }
+    r = await fetch("/api/" + path, {method, signal:control.signal, headers: {"X-Studio-App": "1", ...(body ? {"Content-Type": "application/json"} : {})}, body: body && JSON.stringify(body)});
+    j = await r.json().catch(e=>{if(control.signal.aborted)throw e;return {}});
+  } catch {
+    $("#offline").hidden = false;
+    throw new Offline(control.signal.aborted?"Сервер не ответил за 12 секунд":"Нет связи со студией");
+  } finally { clearTimeout(alarm); }
   $("#offline").hidden = true;
-  const j = await r.json().catch(() => ({}));
   if (r.status == 401 && path != "mobile/login") throw new Locked("Нужно войти");
   if (!r.ok) throw new Error(typeof j.detail == "string" ? j.detail : r.status >= 500 ? "Студия не отвечает, попробуйте ещё раз" : "Проверьте введённые данные");
   return j;
@@ -102,7 +109,10 @@ async function load(mine = seq) {
     if (mine != seq || token!==requestID) return;
     if (e instanceof Locked) return login();
     if(drawn && !(e instanceof Offline))toast(e.message);
-    if (!drawn) $("#main").innerHTML = `<p>${esc(e.message)}</p><button data-do="retry">Попробовать снова</button> <button class="quiet" data-do="home">К списку</button>`;
+    if (!drawn) $("#main").innerHTML = `<section class="empty" role="alert"><b>${esc(e.message)}</b>
+      ${e instanceof Offline?'<p>Проверьте подключение к сети студии. Для удалённого входа проверьте Tailscale на телефоне и сервере.</p>':""}
+      <div class="row"><button data-do="retry">Повторить</button><a href="/healthz" target="_blank" rel="noopener" class="quiet btn">Проверить сервер</a></div>
+      ${r.id?'<button class="text" data-do="home">К списку проектов</button>':""}</section>`;
   }
   if (mine == seq && token===requestID && !document.hidden) timer = setTimeout(load, r.id && P && busy() ? 4000 : 12000);
 }
@@ -937,9 +947,10 @@ const shotName = h => `Сцена ${h.n}${h.i ? `, план ${h.i + 1}` : ""}`;
 /* ---------- видео ---------- */
 function vVideo() {
   const lang = f => f.replace(/^video_|\.mp4$/g, ""), sh = P.shorts || [];
-  if (!P.outputs.length && !sh.length) return empty("Видео ещё не собрано","Настройте оформление и звук перед монтажом.",`<button data-do="look" ${busy()?"disabled":""}>${icon("tune")} Стиль монтажа</button>`);
+  if (!P.outputs.length && !sh.length && !P.excerpts?.length) return empty("Видео ещё не собрано","Настройте оформление и звук перед монтажом.",`<button data-do="look" ${busy()?"disabled":""}>${icon("tune")} Стиль монтажа</button>`);
   return P.outputs.map(o => { const l = lang(o), u = file("output", o) + ver("output/" + o);
-    return `<h2>${esc(CFG.voices[l] || l)}</h2><video data-lang="${esc(l)}" controls playsinline preload="metadata" src="${u}"></video>${timeline(l)}<div class="row"><a class="btn quiet" href="${u}" download="${esc(P.name)} ${esc(l)}.mp4">Скачать видео</a>${P.seo_files.includes(`seo_${l}.txt`) ? `<button class="quiet" data-do="seo" data-v="${esc(l)}">Название и описание</button>` : ""}</div>`; }).join("")
+    return `<h2>${esc(CFG.voices[l] || l)}</h2><video data-lang="${esc(l)}" controls playsinline preload="metadata" src="${u}"></video>${timeline(l)}<div class="row"><a class="btn quiet" href="${u}" download="${esc(P.name)} ${esc(l)}.mp4">Скачать видео</a>${P.seo_files.includes(`seo_${l}.txt`) ? `<button class="quiet" data-do="seo" data-v="${esc(l)}">Название и описание</button>` : ""}</div>${Excerpts.launchButton(l)}`; }).join("")
+  + Excerpts.shelf()
   + (sh.length ? `<h2>Shorts</h2><div class="shorts">${sh.map(s => `<video controls playsinline preload="metadata" src="${file("output", s.file)}${ver("output/" + s.file)}"></video>`).join("")}</div>` : "");
 }
 
@@ -1185,7 +1196,7 @@ function menu() {
   <div class="seg">${[["dark","Тёмное"],["light","Светлое"],["auto","Авто"]].map(([k,v])=>`<button type="button" data-do="theme" data-v="${k}" aria-pressed="${getPref("theme","dark")===k}">${v}</button>`).join("")}</div>
   <h2>Уведомления</h2><p class="mute">${why || (pushOn ? "Включены. Студия сообщит, когда нужно ваше решение, ролик готов или работа остановилась." : "Студия сообщит, когда нужно ваше решение, ролик готов или работа остановилась.")}</p>
   ${why ? "" : `<button type="button" class="wide ${pushOn ? "quiet" : ""}" data-do="${pushOn ? "pushOff" : "pushOn"}">${pushOn ? "Выключить уведомления" : "Включить уведомления"}</button>`}
-  <h2>Студия</h2><p class="mute">Мобильная версия 5.22.1 · Сервер ${esc(CFG.version)}</p>
+  <h2>Студия</h2><p class="mute">Мобильная версия 5.23 · Сервер ${esc(CFG.version)}</p>
   <button type="button" class="quiet wide" data-do="studioHealth">${icon("refresh")}Состояние студии</button><div class="row"><a class="btn quiet" href="/">Полная версия</a><button type="button" class="quiet" data-do="logout">Выйти</button></div><div class="row"><button type="submit" class="quiet">Закрыть</button></div>`, () => {});
 }
 
@@ -1365,6 +1376,7 @@ document.addEventListener("keydown",e=>{
 
 
 const DO = {
+  excerpts:Excerpts.open, cutDelete:Excerpts.remove,
   ...workspaceOps,
   stop: () => ask("Остановить команду?", "Рисование прервётся на текущем кадре, остальные этапы дойдут до конца. Готовое сохранится, потом можно продолжить.", "Остановить", () => post("autopilot/stop")),
   publish, titles, coverText, more,

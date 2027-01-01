@@ -364,3 +364,76 @@ summary svg{fill:none;stroke:currentColor;stroke-linecap:round;stroke-width:1.7;
 .translation{margin:12px 0}
 .translation summary{font-weight:600}
 #ending .text,.note .text{display:flex;font-size:14px;text-align:left}
+
+/* Из готового фильма в клипы */
+.cutLaunch,.cutStatus{display:flex;gap:13px;align-items:center;width:100%;border-radius:17px;margin-top:12px;
+  text-align:left;color:var(--gold);background:linear-gradient(105deg,var(--tint),var(--panel));padding:15px}
+.cutLaunch>span{flex:1;min-width:0;color:var(--text)}
+.cutLaunch small,.cutShelf small{display:block;font-size:13px;font-weight:450;color:var(--mute);margin-top:3px}
+.cutLaunch>svg:first-child{height:26px;width:26px}
+.cutShelf{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr))}
+.cutShelf article{display:grid;grid-template-columns:34% minmax(0,1fr);gap:12px;align-items:center;
+  border-radius:18px;background:var(--panel);padding:12px}
+.cutShelf video{max-height:195px}
+.cutShelf b,#cutPicks b{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;
+  line-height:1.36;font-size:15px;font-weight:560;margin-top:3px}
+.cutLinks,.cutBar,.cutLine,.cutSave,.cutEdges{display:flex;gap:8px;align-items:center}
+.cutLinks{flex-wrap:wrap;gap:3px;margin-top:10px}
+.cutLinks .btn{font-size:14px;padding:8px 11px;min-height:44px}
+.cutLinks button{margin-left:auto;color:var(--mute)}
+.cutMonitor{position:relative;display:grid;place-items:center;overflow:hidden;border-radius:18px;
+  background:radial-gradient(ellipse at 50% 120%,#292c36,#0b0c10 83%);height:clamp(160px,28dvh,325px)}
+#cutFrame{position:relative;overflow:hidden;isolation:isolate;cursor:pointer;max-width:100%;max-height:100%;
+  width:auto;height:clamp(160px,28dvh,325px);container-type:inline-size;background:#07090b;box-shadow:0 4px 25px #05070c60}
+#cutFrame[data-ratio="16:9"]{max-height:calc((100vw - 36px) * .5625)}
+#cutFrame video,#cutFrame canvas{position:absolute;inset:0;width:100%;height:100%;border-radius:0;background:none}
+#cutFrame canvas{object-fit:cover;filter:blur(12px) brightness(.75);transform:scale(1.3)}
+#cutCaption{position:absolute;left:9%;right:9%;bottom:18%;text-align:center;font:bold 5.2cqw/1.17 "DejaVu Sans",sans-serif;
+  color:white;text-shadow:0 1px 2px #000,0 0 3px #000;text-wrap:balance}
+#cutFrame[data-ratio="16:9"] #cutCaption{font-size:2.8cqw}
+#cutRatio,#cutWhich{position:absolute;background:#0009;backdrop-filter:blur(9px);border-radius:8px;pointer-events:none;
+  font-size:12px;font-weight:550;padding:4px 8px;color:white;letter-spacing:0;font-variant-numeric:tabular-nums}
+#cutRatio{left:10px;top:10px}
+#cutWhich{right:10px;bottom:10px}
+.cutBar{font-variant-numeric:tabular-nums}
+.cutBar .icon{width:40px;color:var(--gold);margin-left:-6px}
+.cutBar output{font-size:13px;white-space:nowrap}
+.cutBar input{min-width:0;flex:1;margin:0;border:0;background:transparent}
+.cutEditor .seg{margin:5px 0 12px}
+.cutEditor .seg button{min-height:44px;line-height:1.12}
+.cutEditor b{font-size:15px}
+.cutLine{justify-content:space-between;margin-bottom:8px}
+.cutLine .seg{margin:0;background:none;padding:0}
+.cutLine .seg button{padding:7px 11px;white-space:nowrap}
+.cutLine .seg button[aria-pressed=true]{color:var(--gold);background:var(--tint)}
+#cutPicks,#cutRows{display:grid;gap:6px}
+#cutPicks button,#cutRows button,.cutEdges button{display:flex;justify-content:space-between;gap:10px;align-items:center;
+  text-align:left;background:var(--field);color:var(--text);padding:11px 13px;line-height:1.3}
+#cutPicks button[aria-pressed=true],#cutRows button[aria-pressed=true],.cutEdges [aria-pressed=true]{
+  background:var(--tint);box-shadow:inset 0 0 0 1px var(--gold)}
+#cutPicks small,#cutRows small,.cutEdges small{font-size:12px;color:var(--gold);font-weight:550}
+#cutPicks strong{white-space:nowrap;font-size:14px;font-variant-numeric:tabular-nums}
+.cutEdges button{display:block;flex:1;padding:10px 12px}
+.cutEdges small{display:block;margin-bottom:3px}
+#cutQuery{margin:9px 0}
+#cutRows{position:relative;max-height:30dvh;overflow-y:auto;overscroll-behavior:contain;align-content:start}
+#cutRows button{align-items:start;justify-content:start;font-size:14px;font-weight:450}
+#cutRows small{flex:none;min-width:54px;margin-top:2px}
+#cutFocus input{background:none;border:0}
+.cutSave{margin:11px 0}
+.cutSave input,.cutSave select{margin:0;flex:1;min-width:0}
+#cutSave{font-size:14px;padding:8px 12px}
+#sheet:has(.cutEditor) form>.row:last-child{flex-wrap:nowrap;gap:7px;margin-top:4px}
+#sheet:has(.cutEditor) form>.row:last-child button{font-size:15px;padding:10px}
+#sheet:has(.cutEditor) form>.row:last-child button[type=submit]{flex:2 1 auto}
+@media(min-width:720px){
+  #sheet:has(.cutEditor){max-width:620px}
+  #cutFrame[data-ratio="16:9"]{max-height:321px}
+}
+@media(max-width:360px){.cutEditor .seg button{font-size:13px}.cutLine .seg button{padding:5px 8px}}
+
+@media(min-height:640px){
+  .cutMonitor{position:sticky;top:-14px;z-index:1}
+  #sheet:has(.cutEditor){scroll-padding-top:calc(28dvh + 8px);scroll-padding-bottom:82px}
+}
+@media(min-width:720px) and (min-height:640px){.cutMonitor{top:-24px}}

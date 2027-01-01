@@ -60,6 +60,11 @@ function fixture(path,method="GET",body={}){
    dataset.unshift(fresh); return fresh;
  }
  if(type==="projects"&&p){
+   if(op==="excerpts" && method==="GET"){
+     const rows=Array.from({length:12},(_,i)=>({start:i*8,end:i*8+8,text:enLines[i%6],cues:[]}));
+     return {rows,source:"b".repeat(24),limit:180,has_text:true,burned:false};
+   }
+   if(op==="excerpts" && method==="POST")return {ok:true,count:body.spans.length}
    if(method==="GET")return op==="shots"?{prompt:"Camera follows the caravan through a mountain pass at sunset."}:copy(p);
    if(op==="narrator"){p.narrator=body.narrator;return {}}
    if(op==="look"){p.look=body;return {}}
@@ -81,7 +86,7 @@ def smoke(b,width):
     p.on('pageerror',lambda e:errors.append(str(e)))
     def handler(r):
         path=r.request.url.split("studio.test/")[-1]
-        if path in ("m/app.js","m/","m/app.css"):
+        if path in ("m/app.js","m/excerpts.js","m/","m/app.css"):
             r.fulfill(path=MOBILE/(path[2:] or "index.html"))
         elif path.endswith(".png") or ".png?" in path:
             r.fulfill(content_type="image/svg+xml",body='<svg xmlns="http://www.w3.org/2000/svg" width="160" height="90"><rect width="160" height="90" fill="#458"/></svg>')
@@ -184,6 +189,17 @@ def smoke(b,width):
     p.select_option("#compareTitle",index=1)
     assert p.locator(".mockFeed b").first.inner_text().startswith("What")
     submit()
+    act("excerpts","en")
+    hit('[data-kind=target][data-key="15"]')
+    assert p.locator("#cutPicks button").count()==3
+    hit("#cutBatch")
+    assert "3 клипа" in p.inner_text("#sheet [type=submit]")
+    submit()
+    action=p.evaluate("mock.log.pop()")
+    assert action[:2]==["/api/projects/a1b2c302/excerpts/en","POST"]
+    spans=action[2]["spans"]
+    assert len(spans)==3 and all(x["last"]-x["first"]==1 for x in spans)
+    assert len({i for x in spans for i in range(x["first"],x["last"]+1)})==6
     act("makeShort");close()
     act("publish")
     assert p.input_value('select[name=privacy]')=="private"
@@ -201,6 +217,19 @@ def smoke(b,width):
     act("home")
     act("section","projects")
     p.wait_for_selector(".empty")
+    if width==390:
+        p.evaluate("""async()=>{
+            const timeout=window.setTimeout, fetch=window.fetch;
+            window.setTimeout=(fn,ms,...args)=>timeout(fn,ms===12000&&fn!==load?40:ms,...args);
+            window.fetch=(_,opts)=>new Promise((_,reject)=>opts.signal.addEventListener("abort",()=>reject(Error("timeout"))));
+            await show();
+            window.fetch=fetch;window.setTimeout=timeout;
+        }""")
+        assert "12 секунд" in p.inner_text("#main")
+        assert p.is_visible('#main a[href="/healthz"]')
+        act("retry")
+        p.wait_for_selector(".empty")
+        assert not p.is_visible("#offline")
     p.evaluate("window.deny=true; load()")
     p.wait_for_selector("#login")
     check()

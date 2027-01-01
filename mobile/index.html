@@ -17,11 +17,18 @@
 <body>
 <div id="offline" role="status" hidden>Нет связи со студией. Пробую снова…</div>
 <header id="head"></header>
-<main id="main"></main>
+<main id="main">
+  <section class="empty" role="status">
+    <b>Открываем Steppe Studio…</b>
+    <p class="mute">Если загрузка затянулась, проверьте подключение к серверу.</p>
+    <div class="row"><a class="btn" href="/m/">Обновить</a><a class="btn quiet" href="/healthz" target="_blank" rel="noopener">Проверить сервер</a></div>
+  </section>
+</main>
 <nav id="tabs" aria-label="Разделы ролика" hidden></nav>
 <dialog id="sheet"></dialog>
 <dialog id="viewer"></dialog>
 <div id="toast" role="alert" popover="manual"></div>
+<script src="/m/excerpts.js"></script>
 <script src="/m/app.js"></script>
 </body>
 </html>
