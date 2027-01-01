@@ -32,17 +32,18 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from studio import voice as narrator
-from studio import cite, cover, cut, facts, feed, helpers, llm, maps, mobile, motion, pack, publish, push, quality, shorts, shots, smart, score
+from studio import cite, clipq, cover, cut, facts, feed, helpers, llm, maps, mobile, motion, pack, publish, push, quality, shorts, shots, smart, score
 from studio import inbox as mail
 from studio import journal as jr
 from studio.llm import GEMINI_KEY, post_retry
 
-VERSION = "5.19.0"
+VERSION = "5.20.0"
 BASE = Path(__file__).parent
 ROOT_DATA = Path(os.getenv("DATA_DIR", BASE / "data"))
 DATA = ROOT_DATA / "projects"
 DATA.mkdir(parents=True, exist_ok=True)
 JOURNAL = jr.Journal(ROOT_DATA)
+CLIPQ = clipq.ClipQueue(ROOT_DATA)
 
 YT_KEY = os.getenv("YOUTUBE_API_KEY", "")
 # Кадры: "nano_banana" (Gemini API, платно) или "hermes" (Hermes на Asustor → подписка ChatGPT)
@@ -928,13 +929,14 @@ def scene_slots(sc: dict, text: str, speech: float, count: int) -> tuple[list, i
     return shots.hold(slots, sc.get("pause") or 0, count > shown, low), at
 
 
-def flow_plan(p: dict) -> list[dict]:
-    """Планы без клипа, которые попадут в ролик, с оценкой: где бонусы Flow нужнее всего. Без ИИ, бесплатно."""
+def flow_plan(p: dict, exact: bool = True) -> list[dict]:
+    """Планы без клипа, которые попадут в ролик, с оценкой: где бонусы Flow нужнее всего. Без ИИ, бесплатно.
+    exact=False — длину реплики прикидываем по словам, не запуская ffprobe на каждую сцену."""
     d, out, prev = pdir(p["id"]), [], None
     for sc in (p.get("script") or {}).get("scenes", []):
         new, prev = sc.get("chapter") != prev, sc.get("chapter")
         audio = d / "audio" / "en" / f"{sc['n']:03d}.mp3"
-        dur = (ffprobe_dur(audio) if audio.exists() else smart.words(sc["narration"]) / 2.5) + .35
+        dur = (ffprobe_dur(audio) if exact and audio.exists() else smart.words(sc["narration"]) / 2.5) + .35
         got = [sh for sh in shots.of_scene(sc) if (d / "images" / f"{sh['key']}.png").exists() or list((d / "clips").glob(f"{sh['key']}.*"))]
         slots, at = scene_slots(sc, sc["narration"], dur, len(got))
         count = len(slots) - (at is not None)
@@ -2879,6 +2881,77 @@ def flow_queue(pid: str):
     """Что оживить во Flow: сложные кадры — Flow (pick — на сегодня), простые — свой ноутбук (who)."""
     q = flow_plan(load(pid))
     return {"count": len(q), "queue": q}
+
+
+# ---------- очередь клипов: одна на все ролики ----------
+def clip_films() -> list[dict]:
+    """Ролики для очереди: сначала те, где кадры утверждены, потом более новые. Сцены с картой или цитатой на экране не нужны."""
+    out = []
+    for f in DATA.glob("*/project.json"):
+        try:
+            p = load(f.parent.name)
+        except (HTTPException, OSError, ValueError, KeyError):
+            continue
+        scenes = (p.get("script") or {}).get("scenes") or []
+        if not scenes or not re.fullmatch(r"[a-f0-9]{8}", p.get("id", "")):
+            continue
+        have = sorted({c.name.split(".")[0] for c in (f.parent / "clips").glob("[0-9]*")})
+        covered = {sc["n"] for sc in scenes if sc.get("map")}
+        cards = [{"key": c["key"], "n": c["n"], "s": c["s"], "score": c["score"], "why": c["why"], "prompt": c["prompt"], "image": c["image"],
+                  "save_as": c["save_as"]} for c in flow_plan(p, exact=False) if c["n"] not in covered]
+        out.append(({"id": p["id"], "name": p["name"], "ready": approved(p, "script"), "total": len(shots.of_script(p["script"])),
+                     "have": have, "scenes": cards}, (not approved(p, "images"), -(p.get("created") or 0))))
+    return [x for x, _ in sorted(out, key=lambda t: t[1])]
+
+
+class ClipTake(BaseModel):
+    account: str = Field(min_length=1, max_length=60)
+
+
+class ClipMark(BaseModel):
+    what: Literal["refused", "error", "skip", "free", "back"]
+    note: str = Field("", max_length=300)
+
+
+class ClipAccount(BaseModel):
+    name: str = Field(min_length=1, max_length=60)
+    back: float = Field(0, ge=0)
+    stop: str = Field("", max_length=300)
+
+
+class ClipFilm(BaseModel):
+    on: bool
+
+
+@app.get("/api/clip-queue")
+def clip_queue():
+    return CLIPQ.view(clip_films())
+
+
+@app.post("/api/clip-queue/take")
+def clip_take(req: ClipTake):
+    """Следующая сцена. Только отдаёт задание: сама студия в Gemini не ходит и ничего не запускает."""
+    return CLIPQ.take(clip_films(), req.account)
+
+
+@app.put("/api/clip-queue/account")
+def clip_account(req: ClipAccount):
+    CLIPQ.account(req.name, req.back, req.stop)
+    return {"ok": True}
+
+
+@app.put("/api/clip-queue/{pid}")
+def clip_film(pid: str, req: ClipFilm):
+    pdir(pid)
+    CLIPQ.film(pid, req.on)
+    return {"ok": True}
+
+
+@app.post("/api/clip-queue/{pid}/{key}")
+def clip_mark(pid: str, key: str, req: ClipMark):
+    check_key(pid, key)
+    CLIPQ.mark(pid, key, req.what, req.note)
+    return {"ok": True}
 
 
 class LookReq(BaseModel):

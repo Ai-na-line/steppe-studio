@@ -74,7 +74,7 @@ ul{margin:4px 0 10px 18px;padding:0}
 </head>
 <body>
 <header class="top"><h1 onclick="go('feed')">Steppe Studio</h1>
- <nav id="nav"><button data-v="feed" onclick="go('feed')">Лента</button><button data-v="mine" onclick="go('mine')">Мои ролики</button><button data-v="journal" onclick="go('journal')">Журнал</button><button onclick="location.href='/m/'">Телефон</button></nav>
+ <nav id="nav"><button data-v="feed" onclick="go('feed')">Лента</button><button data-v="mine" onclick="go('mine')">Мои ролики</button><button data-v="clips" onclick="go('clips')">Клипы</button><button data-v="journal" onclick="go('journal')">Журнал</button><button onclick="location.href='/m/'">Телефон</button></nav>
  <span class="sub" id="ver" style="margin-left:auto"></span></header>
 <div id="office" hidden></div>
 <div id="asks"></div>
@@ -97,9 +97,9 @@ async function api(path,opt={}){const r=await fetch(path,{headers:opt.body&&!(op
 
 let page="feed",FEED=null,genre=localStorage.genre||"history",openSet=false;
 async function init(){CFG=await api("/api/config");$("#ver").textContent="v"+CFG.version;helpAsks();setInterval(helpAsks,20000);const m=location.hash.match(/^#p=([a-f0-9]{8})$/);
-  if(m)try{return await openP(m[1])}catch(e){}go({"#mine":"mine","#journal":"journal"}[location.hash]||"feed")}
+  if(m)try{return await openP(m[1])}catch(e){}go({"#mine":"mine","#clips":"clips","#journal":"journal"}[location.hash]||"feed")}
 function nav(){document.querySelectorAll("#nav button").forEach(b=>b.classList.toggle("on",b.dataset.v==page))}
-async function go(v){P=null;clearInterval(timer);page=v;location.hash=v;nav();office();try{await(v=="mine"?mine():v=="journal"?journal():feed())}catch(e){$("#main").innerHTML=`<div class="warn">${esc(e.message)}</div>`}}
+async function go(v){P=null;clearInterval(timer);page=v;location.hash=v;nav();office();try{await(v=="mine"?mine():v=="clips"?clips():v=="journal"?journal():feed())}catch(e){$("#main").innerHTML=`<div class="warn">${esc(e.message)}</div>`}}
 async function loadList(){}
 async function helpAsks(){let h;try{h=await api("/api/helpers")}catch(e){return}
   $("#asks").innerHTML=h.asks.map(a=>`<div class="warn" style="max-width:1100px;margin:14px auto"><b>Просит доступ: ${esc(a.name)}</b>, код ${esc(a.code)}. Сможет видеть список роликов и добавлять новые клипы, но не удалять и не заменять.
@@ -119,6 +119,17 @@ async function journal(){const j=await api("/api/journal?level="+jLevel);if(page
   ${j.rows.length?j.rows.map(r=>`<div class="jr"><div><span class="badge ${L[r.level][0]}">${L[r.level][1]}</span> <b>${esc(r.text)}</b>${r.n>1?` <span class="badge y">повторилось ${r.n} раз</span>`:""}</div>
    <div class="sub">${jWhen(r.last)}${r.n>1?`, впервые ${jWhen(r.first)}`:""} · где: ${esc(r.src)}${r.project?` · ролик: ${esc(r.project)}`:""}</div>
    ${r.level=="info"?"":`<div>Откуда: <b>${esc(r.who)}</b>${r.tip?`. ${esc(r.tip)}`:""}</div>`}${r.detail?`<details><summary class="sub">Подробности</summary><pre class="log">${esc(r.detail)}</pre></details>`:""}</div>`).join(""):`<p class="sub">${jLevel=="error"?"Ошибок нет.":"Записей нет."}</p>`}`}
+async function clips(){const q=await api("/api/clip-queue");if(page!="clips")return;
+  const act=(u,m,b)=>`clipDo('${u}','${m}',${esc(JSON.stringify(b))})`,days=q.pace?Math.ceil(q.left/q.pace):0;
+  $("#main").innerHTML=`<h2>Клипы</h2><p class="sub">Общая очередь на все ролики. Claude берёт следующую сцену, оживляет кадр в вашем Gemini на бесплатном лимите, проверяет и кладёт клип сюда. Когда лимит кончается, очередь ждёт и потом продолжается с этого же места. Сама студия в Gemini не заходит и денег не тратит.</p>
+  <div class="row" style="margin:10px 0"><span class="badge">Осталось сцен: ${q.left}</span><span class="badge ${q.today?"g":""}">Сделано сегодня: ${q.today}</span>${q.pace?`<span class="badge">Обычно в день: ${q.pace}, это ещё около ${days} дн.</span>`:""}<button class="ghost" style="margin-left:auto" onclick="go('clips')">Обновить</button></div>
+  <h3>Ролики</h3>${q.films.map(f=>`<div class="jr"><div class="row"><b>${esc(f.name)}</b><button class="ghost" style="margin-left:auto" onclick="${act("/"+f.id,"PUT",{on:!f.on})}">${f.on?"Убрать из очереди":"Добавить в очередь"}</button></div>
+   <div style="height:8px;border-radius:4px;background:#2a241c;margin:8px 0"><div style="height:8px;border-radius:4px;background:var(--gold);width:${f.total?Math.round(100*f.have/f.total):0}%"></div></div>
+   <div class="sub">Готово ${f.have} из ${f.total}${f.left?`, осталось ${f.left}`:""}. ${!f.left?"Всё, что нужно, сделано.":f.on?"В очереди.":f.ready?"Не в очереди: вы его убрали.":"Не в очереди: сценарий не утверждён."}</div>
+   ${f.bad.length?`<details><summary class="sub">Не вышло или пропущено: ${f.bad.length}. Эти сцены пойдут живыми кадрами</summary>${f.bad.map(b=>`<div class="row"><span>Сцена ${b.n}</span><span class="sub">${esc(b.why)}</span><button class="ghost" onclick="${act("/"+f.id+"/"+b.key,"POST",{what:"back"})}">Попробовать снова</button></div>`).join("")}</details>`:""}</div>`).join("")||`<p class="sub">Роликов со сценарием пока нет.</p>`}
+  ${q.accounts.length?`<h3>Аккаунты Gemini</h3>${q.accounts.map(a=>`<div class="row" style="margin:6px 0"><b>${esc(a.name)}</b><span class="badge ${a.stop?"r":a.back?"y":"g"}">${a.stop?"Ждёт вас: "+esc(a.stop):a.back?"Лимит вернётся "+jWhen(a.back):"Можно работать"}</span><span class="sub">сегодня клипов: ${a.today}</span></div>`).join("")}`:""}
+  ${q.line.length?`<h3>Следующие сцены</h3>${q.line.slice(0,12).map(c=>`<div class="row" style="margin:6px 0"><img src="/api/projects/${c.project}/preview/${c.key}.png" alt="" loading="lazy" style="width:96px;border-radius:6px"><span style="flex:1;min-width:180px"><b>Сцена ${c.n}</b> <span class="sub">${esc(c.film)}</span><br><span class="sub">${esc(c.why)}${c.tries?`, попыток было: ${c.tries}`:""}</span></span>${c.by?`<span class="badge g">в работе: ${esc(c.by)}</span>`:`<button class="ghost" onclick="${act("/"+c.project+"/"+c.key,"POST",{what:"skip"})}">Пропустить</button>`}</div>`).join("")}${q.line.length>12?`<p class="sub">И ещё ${q.line.length-12}.</p>`:""}`:""}`}
+async function clipDo(u,method,b){try{await api("/api/clip-queue"+u,{method,body:JSON.stringify(b)})}catch(e){alert(e.message)}go("clips")}
 async function feed(force){page="feed";const g=genre;
   $("#main").innerHTML=`<h2>Что сейчас залетает</h2><p class="sub">Выберите ролик: команда разберёт его, напишет свой сценарий и соберёт новое видео. Чужие кадры и текст не копируются. Отметка «Выстрелил»: ролик набрал в несколько раз больше, чем обычно набирает его канал, значит, удачная сама тема.</p>
    <div class="row"><input id="own" placeholder="Или вставьте свою ссылку на YouTube" style="flex:1;min-width:220px"><button class="ghost" onclick="takeOwn()">Взять по ссылке</button></div>
