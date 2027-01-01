@@ -49,30 +49,144 @@ ul{margin:4px 0 10px 18px;padding:0}
 .score{font-size:28px;font-weight:700;color:var(--gold)}
 .chap{margin:14px 0 4px;color:var(--gold);font-size:12px;text-transform:uppercase;letter-spacing:.6px}
 .flag{font-size:13px;margin:3px 0}
+/* Steppe Studio workspace */
+:root{color-scheme:dark;--bg:#101114;--panel:#191b20;--line:#303239;--text:#f5f3ef;--mute:#acafb9;--gold:#ffaf70;--ok:#71d5af;--run:#87baff;--err:#ff938b}
+body{font:14px/1.55 Inter,system-ui,sans-serif;letter-spacing:-.01em}
+aside{width:248px;background:#15161a;position:sticky;top:0;height:100dvh;overflow:auto;padding:23px 17px;scrollbar-width:thin}
+h1{display:flex;gap:11px;align-items:center;color:var(--text);letter-spacing:-.7px;font-size:20px;margin:0 5px 24px}
+h1 svg{width:34px;height:34px}
+aside a,.plist>button{display:flex;align-items:center;gap:12px;padding:11px 10px;color:#d2d4de;text-decoration:none;font-weight:500;border-radius:10px}
+aside a:hover,.plist>button:hover{background:#22242a;color:white}
+aside a svg,.st svg,summary svg{width:19px;height:19px;flex:none;color:var(--mute)}
+aside a:hover svg,summary svg{color:var(--gold)}
+aside .lbl,.lbl,.kicker{font-weight:650;font-size:11px;letter-spacing:1.35px;text-transform:uppercase}
+aside .lbl{margin:22px 8px 9px}
+aside .plist>button{display:block;width:100%;text-align:left;background:transparent;overflow-wrap:anywhere;margin:4px 0;padding:12px}
+.plist>button.on{background:#31261f;color:#ffc99d;box-shadow:inset 3px 0 #ffac67}
+.plist .sub{font-size:12px;margin:3px 0 0;padding:0;color:var(--mute)}
+.plist .sub:hover{background:none}
+aside details{margin:18px 0 0;border-top:1px solid var(--line);padding-top:18px}
+aside details summary{background:#ffad6e;color:#21140a;justify-content:center;border-radius:10px;padding:11px;font-weight:700}
+aside details summary:before{content:"+";font-size:20px;font-weight:400;line-height:1}
+aside details[open] summary:before{content:"−"}
+aside input,aside button{margin-top:9px}
+#uiLanguage{margin-top:20px;font-size:13px}
+main{max-width:1530px;min-width:0;padding:clamp(16px,2.4vw,40px);margin:0 auto;overflow-wrap:anywhere}
+.hero{isolation:isolate;position:relative;overflow:hidden;padding:28px 32px;background:#251f20;border:1px solid #46352f;border-radius:20px;margin-bottom:20px}
+.hero>svg{position:absolute;right:0;top:0;height:100%;width:76%;z-index:-2}
+.hero:after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,#251f20 24%,#251f20ed 34%,transparent 80%);z-index:-1}
+.hero h2{font-size:clamp(26px,2.45vw,42px);line-height:1.19;letter-spacing:-.04em;margin:9px 0 20px;max-width:69%;text-wrap:balance}
+.kicker{color:#ffc795;display:flex;align-items:center;gap:10px}
+.meter{display:flex;align-items:center;gap:12px;color:#f4e2d4;font-size:13px;font-weight:550;flex-wrap:wrap}
+progress{accent-color:var(--gold);height:7px;width:125px;appearance:none;border:0;background:#ffffff25;border-radius:9px;overflow:hidden}
+progress::-webkit-progress-bar{background:#ffffff11}progress::-webkit-progress-value{background:var(--gold);border-radius:8px}
+progress::-moz-progress-bar{background:var(--gold)}
+.stages{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px;margin:0 0 20px}
+.st{min-width:0;display:flex;flex-direction:column;gap:6px;padding:13px 12px;border:1px solid var(--line);border-radius:13px;background:#191b20;color:var(--text);text-align:left;position:relative;transition:background .16s,border-color .16s}
+.st:hover{background:#24262d;border-color:#575b65}
+.st.sel{background:#34261e;border-color:var(--gold);outline:none}
+.st.sel svg,.st.sel b{color:var(--gold)}
+.st.done svg,.st.done span{color:var(--ok)}
+.st i{display:flex;align-items:center;justify-content:space-between;width:100%;font:500 11px ui-monospace,monospace;color:var(--mute);margin-bottom:4px}
+.st b{font-weight:620;line-height:1.32;overflow-wrap:anywhere}
+.st span{width:100%;margin-top:auto;font-weight:450}
+.card{padding:clamp(16px,2vw,30px);border-radius:16px;margin-bottom:14px}
+h2{font-size:21px;letter-spacing:-.025em;margin-bottom:13px}
+h3{font-size:17px}
+p.sub{max-width:82ch;line-height:1.65}
+button,input,select,textarea{border-radius:9px;min-height:41px;max-width:100%}
+button{font-size:14px;font-weight:650;transition:filter .15s}
+button:hover:not(:disabled){filter:brightness(1.13)}
+input:not([type=checkbox]),select,textarea,.prompt{background:#101216}
+input[type=checkbox]{accent-color:var(--gold);min-height:0;vertical-align:middle}
+input::placeholder{color:#9296a1}
+.row>*{min-width:0}
+.row>input:not([type=number]){min-width:min(195px,100%)}
+button.ghost{background:#24262c}
+:focus-visible,.st.sel:focus-visible{outline:2px solid #ffbe8b;outline-offset:3px}
+summary{display:flex;align-items:center;gap:10px;cursor:pointer;list-style:none}
+summary::-webkit-details-marker{display:none}
+details.card{padding:16px 20px}
+details.card summary{font-weight:620}
+details.card summary:after{content:"⌄";margin-left:auto;color:var(--mute);font-size:18px}
+details.card[open] summary:after{transform:rotate(180deg)}
+details.card[open] summary{margin-bottom:16px}
+details.card .sub{font-weight:400}
+.models{line-height:2;font-size:13px}
+button.danger{color:var(--err);margin-top:12px}
+.prompt{padding:12px;display:flow-root}
+.prompt button{position:static;float:right;margin:4px;min-height:32px}
+.drop{display:block;padding:16px;border-radius:12px;background:#ffffff03}
+.scene{grid-template-columns:38px minmax(0,1fr) minmax(145px,24%);padding:20px 0}
+img,video,audio{max-width:100%}
+.vid{flex-wrap:wrap}.vid .meta{min-width:min(180px,100%)}
+.mobile{display:none}
+@media(max-width:1150px){.stages{grid-template-columns:repeat(4,minmax(0,1fr))}.st{padding:11px;gap:4px}}
+@media(max-width:820px){
+ body{display:block}aside{width:100%;height:auto;position:static;padding:12px 16px;overflow:visible}
+ h1{margin:0;font-size:18px}h1 svg{width:29px;height:29px}
+ .mobile{display:block;margin-left:auto;min-height:38px;padding:5px 13px}
+ aside:not(.expanded) nav{display:none}
+ main{padding:14px}.hero{padding:22px 18px;border-radius:15px}.hero h2{max-width:90%;font-size:25px}
+ .hero>svg{width:100%}.hero:after{background:linear-gradient(90deg,#251f20f5,#251f2040)}
+ .stages{display:flex;flex-wrap:nowrap;overflow-x:auto;scroll-snap-type:x proximity;scrollbar-width:thin;padding:3px 2px 9px;margin-bottom:9px}
+ .st{min-width:134px;scroll-snap-align:start}
+ .scene{grid-template-columns:1fr}.row{gap:8px}.card{padding:16px}
+ input,select,textarea{font-size:16px}button{min-height:44px}
+ summary .sub{display:none}h2{font-size:19px}
+ .meter{gap:8px}progress{width:82px}
+}
 </style>
 </head>
 <body>
 <aside>
-  <h1>⚔ Steppe Studio</h1>
-  <select id="uiLanguage" aria-label="Язык интерфейса / Interface language / Интерфейс тілі" style="width:100%;margin:10px 0;padding:8px;background:var(--panel);color:var(--gold);border:1px solid var(--line)">
+<h1><svg viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="11" fill="#ffae70"/><path fill="#251c1a" d="M5 25 16 8l5 8-6 9zM18 25l6-10 7 10z"/></svg>Steppe Studio<button class="mobile ghost" aria-label="Меню / Menu / Мәзір" aria-expanded="false" onclick="this.setAttribute('aria-expanded',this.closest('aside').classList.toggle('expanded'))">☰</button></h1>
+<nav>
+<a href="/music/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V6l11-3v12M9 18a3 3 0 1 1-3-3h3m11 0a3 3 0 1 1-3-3h3"/></svg>Steppe Music</a>
+<a href="/shorts/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l10 6-10 6L2 8zM2 13l10 6 10-6"/></svg>Simulation Lab</a>
+<a href="/race/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 18 10 5l4 8 3-5 5 10z"/></svg>Neon Rush</a>
+<a href="/city"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21V9h6v12m0 0V3h7v18m0-10h5v10M2 21h20"/></svg>AI City</a>
+<details id="create"><summary><span class="translate">Новый проект</span></summary>
+<input id="npName" aria-label="Project" placeholder="Название (напр. Битва на Калке)">
+<input id="npQuery" aria-label="YouTube" placeholder="Поиск на YouTube" value="Mongol battle documentary">
+<button style="width:100%" onclick="createProject()">Создать</button></details>
+<div class="lbl">Проекты</div><div class="plist" id="plist"></div>
+<select id="uiLanguage" aria-label="Язык интерфейса / Interface language / Интерфейс тілі">
     <option value="ru">Русский</option><option value="en">English</option><option value="kk">Қазақша</option>
   </select>
-  <a href="/music/" style="display:block;padding:10px;color:#99f5d8">♫ Steppe Music · Студия</a>
-  <a href="/shorts/" style="display:block;padding:10px;color:#ffb481">▶ Simulation Lab · Shorts · YouTube</a>
-  <a href="/race/" style="display:block;padding:10px;color:#c1fa55">▶ 3D-гонки · Neon Rush</a>
-  <div class="sub">Конвейер роликов · v4.0 (GitHub)</div>
-  <a href="/city" style="display:block;margin-top:12px;padding:8px 10px;border:1px solid var(--gold);border-radius:6px;color:var(--gold);text-decoration:none;font-weight:600;text-align:center">AI City · штаб агентов</a>
-  <div style="margin:18px 0 8px" class="lbl">Новый проект</div>
-  <input id="npName" placeholder="Название (напр. Битва на Калке)">
-  <input id="npQuery" placeholder="Поиск на YouTube" style="margin-top:6px" value="Mongol battle documentary">
-  <button style="margin-top:8px;width:100%" onclick="createProject()">Создать</button>
-  <div style="margin:22px 0 8px" class="lbl">Проекты</div>
-  <div class="plist" id="plist"></div>
-</aside>
-<main id="main"><div class="sub">Выберите или создайте проект.</div></main>
+</nav></aside>
+<main id="main"><div class="hero welcome"><svg viewBox="0 0 900 240" preserveAspectRatio="xMaxYMid slice" aria-hidden="true"><defs>
+<linearGradient id="sky" x2="0" y2="1"><stop stop-color="#743d44"/><stop offset=".54" stop-color="#ff995b"/><stop offset="1" stop-color="#f7ba74"/></linearGradient>
+<radialGradient id="halo"><stop stop-color="#fff7bf" stop-opacity=".8"/><stop offset="1" stop-color="#ffa559" stop-opacity="0"/></radialGradient>
+</defs><path fill="url(#sky)" d="M0 0H900V240H0z"/><circle fill="url(#halo)" cx="688" cy="107" r="165"/><circle fill="#ffe1a0" cx="688" cy="107" r="58"/>
+<path fill="#ffc68c" opacity=".38" d="M350 76l162-7 83 4-125 3zM700 95l146-7 54 3-58 1zM479 92l110-7 44 2z"/>
+<path fill="#c56748" d="M0 140L390 70l55 30 49-6 38 14 25-7 42 16 44 4 23-10 28 4 44-18 25 6 51-26 27 9 59-36v190H0z"/>
+<path fill="#99483d" d="M0 148L320 82l110 16 76 20 65 3 60 21 94-10 81-28 40 2 54-21v155H0z"/>
+<path fill="#75383a" d="M0 166Q260 41 578 143T900 117V240H0z"/>
+<path fill="#522d34" d="M0 170Q420 211 641 162T900 122v118H0z"/>
+<path fill="#37252f" d="M0 127Q390 92 672 192L900 232V240H0z"/>
+<path fill="#201c24" d="M0 236Q349 254 630 202T900 170V240H0z"/>
+<g fill="none" stroke="#442529" stroke-width="2.4" stroke-linecap="round"><path d="M552 50q11-1 16 6 5-10 16-11m-62 20q7 0 11 4 3-6 11-7m49-29q6-1 9 3 4-5 9-5"/></g></svg><div class="kicker">Steppe Studio</div><h2>Выберите или создайте проект.</h2><button onclick="showCreate()">＋ <span class="translate">Новый проект</span></button></div></main>
 
 <script>
+function collapseNav(){
+ const menu=document.querySelector("aside");
+ if(menu?.classList){menu.classList.remove("expanded");menu.querySelector(".mobile").setAttribute("aria-expanded","false")}
+}
+function showCreate(){
+ const menu=document.querySelector("aside");
+ menu.classList.add("expanded");
+ menu.querySelector(".mobile").setAttribute("aria-expanded","true");
+ document.getElementById("create").open=true;
+ document.getElementById("npName").focus();
+}
+const stageIcons=["<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0zm-2 5 6 6\"/></svg>","<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M5 3h10l4 4v14H5zM9 11h6m-6 4h5\"/></svg>","<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M4 16 17 3l4 4L8 20l-5 1zM14 6l4 4\"/></svg>","<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M3 4h18v16H3zM3 16l5-5 4 4 4-4 5 5M15 8h.1\"/></svg>","<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M3 5h13v14H3zM16 10l5-3v10l-5-3\"/></svg>","<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M9 6a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0zM5 11a7 7 0 0 0 14 0M12 18v4\"/></svg>","<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M3 4h18v16H3zM8 4v16m8-16v16M3 9h5m8 0h5M3 15h5m8 0h5\"/></svg>"];
+const expandedPanels=new Set();
+function keepPanel(el){if(!el.isConnected)return;if(el.open)expandedPanels.add(el.id);else expandedPanels.delete(el.id)}
+const welcomeMarkup=document.querySelector("#main").innerHTML;
 const translations = {
+ "Параметры проекта":["Project settings","Жоба параметрлері"],
+ "Видеопроект":["Video project","Бейнежоба"],
  "♫ Steppe Music · Студия": [
   "♫ Steppe Music · Studio",
   "♫ Steppe Music · Студия"
@@ -403,7 +517,7 @@ function tr(key) {
 }
 const originals = new WeakMap();
 function translateSidebar(){
-  for(const el of document.querySelectorAll("aside a, aside .lbl, aside > .sub, aside button, aside input, #main > .sub")){
+  for(const el of document.querySelectorAll("aside .translate, aside .lbl, aside details button, aside input, .welcome h2, .welcome span")){
     const prop = el.tagName === "INPUT" ? "placeholder" : "textContent";
     if(!originals.has(el)) originals.set(el,el[prop]);
     el[prop] = tr(originals.get(el));
@@ -421,10 +535,10 @@ async function api(path,opt={}){const r=await fetch(path,{headers:opt.body&&!(op
 
 async function init(){CFG=await api("/api/config");await loadList();const m=location.hash.match(/^#p=([a-f0-9]{8})$/);if(m)await openP(m[1]).catch(()=>{})}
 async function loadList(){const l=await api("/api/projects");
-  $("#plist").innerHTML=l.map(p=>`<div class="${P&&P.id==p.id?'on':''}" onclick="openP('${p.id}')">${esc(p.name)}<div class="sub">${STAGES.filter(s=>p.status[s[0]].state=="done").length}/7 ${tr("этапов")}${p.spent_usd?` · $${p.spent_usd}`:""}${p.autopilot&&p.autopilot.state=="running"?` · ${tr("автопилот")}`:""}</div></div>`).join("")||`<div class="sub">${tr("пока пусто")}</div>`}
+  $("#plist").innerHTML=l.map(p=>`<button class="${P&&P.id==p.id?'on':''}" onclick="openP('${p.id}')">${esc(p.name)}<span style="display:block" class="sub">${STAGES.filter(s=>p.status[s[0]].state=="done").length}/7 ${tr("этапов")}${p.spent_usd?` · $${p.spent_usd}`:""}${p.autopilot&&p.autopilot.state=="running"?` · ${tr("автопилот")}`:""}</span></button>`).join("")||`<div class="sub">${tr("пока пусто")}</div>`}
 async function createProject(){const name=$("#npName").value.trim(),query=$("#npQuery").value.trim();if(!name||!query)return alert(tr("Заполните оба поля"));
   const p=await api("/api/projects",{method:"POST",body:JSON.stringify({name,query})});$("#npName").value="";await openP(p.id)}
-async function openP(id){P=await api("/api/projects/"+id);location.hash="p="+id;view=firstOpen();render();loadList();poll()}
+async function openP(id){P=await api("/api/projects/"+id);location.hash="p="+id;view=firstOpen();render();collapseNav();loadList();poll()}
 function firstOpen(){for(const[s]of STAGES)if(P.status[s].state!="done")return s;return"montage"}
 async function refresh(){P=await api("/api/projects/"+P.id);render()}
 const busy=()=>Object.values(P.status).some(s=>s.state=="running")||(P.autopilot&&P.autopilot.state=="running")||(P.running||[]).length;
@@ -432,25 +546,39 @@ function poll(){clearInterval(timer);timer=setInterval(async()=>{if(!P)return;if
 async function act(path,body){try{await api(`/api/projects/${P.id}/${path}`,{method:"POST",body:JSON.stringify(body||{})})}catch(e){alert(e.message)}await refresh()}
 
 function render(){
+  const completed=STAGES.filter(([key])=>P.status[key].state==="done").length;
   const keys=[];if(!CFG.keys.youtube)keys.push("YOUTUBE_API_KEY");if(!CFG.keys.gemini)keys.push("GEMINI_API_KEY");
   const L=CFG.labels||{},ap=P.autopilot;
   $("#main").innerHTML=`
   ${keys.length?`<div class="warn">${tr("Не заданы ключи:")} <b>${keys.join(", ")}</b> ${tr("— впишите их в файл .env и перезапустите контейнер (см. README).")}</div>`:""}
   ${!CFG.keys.claude?`<div class="warn">${tr("Claude не подключён: сценарий, редактура и перевод идут через Gemini. Для лучшего качества впишите")} <b>ANTHROPIC_API_KEY</b> ${tr("в .env.")}</div>`:""}
-  <div class="row" style="justify-content:space-between"><div><h2 style="margin:0">${esc(P.name)}</h2>
-   <div class="models">${tr("Сводка:")} ${esc(L.summary)} · ${tr("Сценарий:")} ${esc(L.script)} · ${tr("Редактура:")} ${esc(L.review)} · ${tr("Перевод:")} ${esc(L.translate)} · ${tr("Кадры:")} ${esc(CFG.image_model)} · ${tr("Потрачено ≈")} <b>$${P.spent_usd.toFixed(2)}</b></div></div>
-   <button class="ghost" onclick="delP()">${tr("Удалить проект")}</button></div>
-  <div class="card" style="margin-top:14px;padding:12px 16px"><div class="row">
-   <b style="color:var(--gold)">${tr("Автопилот")}</b><span class="sub">${tr("от поиска до готового видео, готовые этапы пропускает")}</span>
-   <span class="sub">${tr("мин:")}</span><input id="apMin" type="number" value="${(P.script&&P.script.minutes)||8}" min="2" max="30" style="width:64px">
+<div class="hero"><svg viewBox="0 0 900 240" preserveAspectRatio="xMaxYMid slice" aria-hidden="true"><defs>
+<linearGradient id="sky" x2="0" y2="1"><stop stop-color="#743d44"/><stop offset=".54" stop-color="#ff995b"/><stop offset="1" stop-color="#f7ba74"/></linearGradient>
+<radialGradient id="halo"><stop stop-color="#fff7bf" stop-opacity=".8"/><stop offset="1" stop-color="#ffa559" stop-opacity="0"/></radialGradient>
+</defs><path fill="url(#sky)" d="M0 0H900V240H0z"/><circle fill="url(#halo)" cx="688" cy="107" r="165"/><circle fill="#ffe1a0" cx="688" cy="107" r="58"/>
+<path fill="#ffc68c" opacity=".38" d="M350 76l162-7 83 4-125 3zM700 95l146-7 54 3-58 1zM479 92l110-7 44 2z"/>
+<path fill="#c56748" d="M0 140L390 70l55 30 49-6 38 14 25-7 42 16 44 4 23-10 28 4 44-18 25 6 51-26 27 9 59-36v190H0z"/>
+<path fill="#99483d" d="M0 148L320 82l110 16 76 20 65 3 60 21 94-10 81-28 40 2 54-21v155H0z"/>
+<path fill="#75383a" d="M0 166Q260 41 578 143T900 117V240H0z"/>
+<path fill="#522d34" d="M0 170Q420 211 641 162T900 122v118H0z"/>
+<path fill="#37252f" d="M0 127Q390 92 672 192L900 232V240H0z"/>
+<path fill="#201c24" d="M0 236Q349 254 630 202T900 170V240H0z"/>
+<g fill="none" stroke="#442529" stroke-width="2.4" stroke-linecap="round"><path d="M552 50q11-1 16 6 5-10 16-11m-62 20q7 0 11 4 3-6 11-7m49-29q6-1 9 3 4-5 9-5"/></g></svg>
+<div class="kicker">${tr("Видеопроект")}</div><h2>${esc(P.name)}</h2>
+<div class="meter"><progress max="7" value="${completed}"></progress>${completed}/7 ${tr("этапов")} · ${tr("Потрачено ≈")} <b>$${P.spent_usd.toFixed(2)}</b></div></div>
+  <div class="stages" style="position:relative">${STAGES.map(([k,t],i)=>{const s=P.status[k];return`<button aria-pressed="${view===k}" class="st ${s.state} ${view==k?'sel':''}" onclick="view='${k}';render()"><i>${stageIcons[i]}0${i+1}</i><b title="${t}">${t.replace(/^\d+\. /,"").split(" (")[0].split(" +")[0]}</b><span class="${s.state=='error'?'err':''}">${esc(s.msg||({todo:tr("не начато"),done:tr("готово"),running:tr("работает…"),waiting:tr("ждёт вас")}[s.state]||s.state))}</span></button>`}).join("")}</div>
+
+<div id="panel"></div>
+<details class="card" id="autoPanel" ontoggle="keepPanel(this)" ${expandedPanels.has("autoPanel")?"open":""}><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 10-13h-8z"/></svg>${tr("Автопилот")}${ap?.state==="running"?`<small style="color:var(--run)">${tr("работает…")}</small>`:""}<span class="sub">${tr("от поиска до готового видео, готовые этапы пропускает")}</span></summary><div class="row"><span class="sub">${tr("мин:")}</span><input id="apMin" type="number" value="${(P.script&&P.script.minutes)||8}" min="2" max="30" style="width:64px">
    ${langChips("apl")}
    <label class="sub"><input type="checkbox" id="apPaid" style="width:auto" ${CFG.image_usd?"":"checked"}> ${tr("можно тратить на кадры")}</label>
    <span class="sub">${tr("бюджет $")}</span><input id="apMax" type="number" value="5" min="0" step="0.5" style="width:70px">
    <button onclick="runAuto()" ${busy()?"disabled":""}>${tr("Запустить")}</button></div>
-   ${ap?`<div class="sub ${ap.state=="error"?"err":""}" style="margin-top:6px">${{running:"⏳",done:"✅",error:"⚠",waiting:"✋"}[ap.state]||""} ${esc(ap.msg)}</div>`:""}</div>
-  <div class="stages">${STAGES.map(([k,t])=>{const s=P.status[k];return`<div class="st ${s.state} ${view==k?'sel':''}" onclick="view='${k}';render()"><b>${t}</b><span class="${s.state=='error'?'err':''}">${esc(s.msg||({todo:tr("не начато"),done:tr("готово"),running:tr("работает…"),waiting:tr("ждёт вас")}[s.state]||s.state))}</span></div>`}).join("")}</div>
-  <div id="panel"></div>
-  <div class="card"><div class="lbl">${tr("Журнал")}</div><div class="log">${esc((P.log||[]).slice().reverse().join("\n"))||"—"}</div></div>`;
+   ${ap?`<div class="sub ${ap.state=="error"?"err":""}" style="margin-top:6px">${{running:"⏳",done:"✅",error:"⚠",waiting:"✋"}[ap.state]||""} ${esc(ap.msg)}</div>`:""}</details>
+<details class="card" id="logPanel" ontoggle="keepPanel(this)" ${expandedPanels.has("logPanel")?"open":""}><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h18v14H3zM7 9l3 3-3 3m6 0h4"/></svg>${tr("Журнал")}</summary><div class="log">${esc((P.log||[]).slice().reverse().join("\n"))||"—"}</div></details>
+<details class="card" id="modelPanel" ontoggle="keepPanel(this)" ${expandedPanels.has("modelPanel")?"open":""}><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18M7 4v4m9 2v4m-6 2v4"/></svg>${tr("Параметры проекта")}</summary><div class="models">${tr("Сводка:")} ${esc(L.summary)} · ${tr("Сценарий:")} ${esc(L.script)} · ${tr("Редактура:")} ${esc(L.review)} · ${tr("Перевод:")} ${esc(L.translate)} · ${tr("Кадры:")} ${esc(CFG.image_model)}</div><button class="ghost danger" onclick="delP()">${tr("Удалить проект")}</button></details>`;
+  const selected=document.querySelector(".st.sel");
+  if(selected?.parentElement)selected.parentElement.scrollLeft=selected.offsetLeft-6;
   ({search:vSearch,summary:vSummary,script:vScript,images:vImages,scenes:vScenes,voice:vVoice,montage:vMontage})[view]();
 }
 async function runAuto(){const langs=langsOf("apl");if(!langs.length)return alert(tr("Выберите язык"));
@@ -587,7 +715,7 @@ async function musicPick(){const k=$("#smTrack").value;if(!k)return;await act("m
 async function musicSet(enabled,volume){try{await api(`/api/projects/${P.id}/music`,{method:"PUT",body:JSON.stringify({enabled,volume:volume??P.music.volume})})}catch(e){alert(e.message)}await refresh()}
 async function musicOff(){await api(`/api/projects/${P.id}/music`,{method:"DELETE"});await refresh()}
 
-async function delP(){if(!confirm(tr("Удалить проект со всеми файлами?")))return;try{await api("/api/projects/"+P.id,{method:"DELETE"})}catch(e){return alert(e.message)}P=null;$("#main").innerHTML="";location.hash="";loadList()}
+async function delP(){if(!confirm(tr("Удалить проект со всеми файлами?")))return;try{await api("/api/projects/"+P.id,{method:"DELETE"})}catch(e){return alert(e.message)}P=null;$("#main").innerHTML=welcomeMarkup;translateSidebar();location.hash="";loadList()}
 picker.onchange=()=>{
   try {localStorage.setItem("steppe.ui",picker.value)} catch {}
   document.documentElement.lang=picker.value;

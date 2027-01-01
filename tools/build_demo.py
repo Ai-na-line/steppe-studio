@@ -22,7 +22,7 @@ window.fetch=async (url,opts={})=>{
   }[url] || {})};
 };
 document.addEventListener("click",event=>{
-  if(event.target.closest("button,a,input[type=file],.drop")){
+  if(event.target.closest("button:not(.st):not(.mobile),a,input[type=file],.drop")){
     event.preventDefault();
     event.stopImmediatePropagation();
   }
@@ -33,5 +33,6 @@ init();
 assert html.count("\ninit();\n") == 1
 html = html.replace("\ninit();\n", fixture).replace(
     "<head>", """<head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:">"""
-).replace("<aside>",'<aside><p style="color:#d9a441">OFFLINE DEMO · READ ONLY</p>')
+).replace("<aside>",'<aside><p style="color:#ffb77e;font-size:10px;letter-spacing:2px;margin:0 6px 10px">DEMO · READ ONLY</p>')
 Path("Steppe_Demo.html").write_text(html, encoding="utf-8")
+
