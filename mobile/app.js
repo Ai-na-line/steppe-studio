@@ -98,6 +98,7 @@ function draw() {
 }
 
 /* ---------- список ---------- */
+let lastFilm="", filterOffset=0;
 let listFilter = "all", listQuery = "";
 function bucket(p) {
   const a = p.autopilot?.state, s = Object.values(p.status || {}).map(x=>x.state);
@@ -145,12 +146,23 @@ function drawList() {
   const count=k=>LIST.filter(p=>bucket(p)===k).length;
   $("#main").innerHTML = `<section class="land">${panorama}<small>МОЯ СТУДИЯ</small>
   <h2>${plural(LIST.length,"ролик","ролика","роликов")}</h2>
-  <button data-do="new">＋ Новый ролик</button></section>
+  <button data-do="new">${filmDraft?"Продолжить черновик":"＋ Новый ролик"}</button></section>
   <input type="search" id="filmSearch" placeholder="Поиск по названию" aria-label="Поиск по названию" value="${esc(listQuery)}">
   <div class="filters">${[["all","Все"],["review","Проверить"],["active","В работе"],["ready","Готовы"],["draft","Черновики"]].map(([k,t])=>`<button data-do="listFilter" data-v="${k}">${t}${k==="all"?"":" "+count(k)}</button>`).join("")}</div>
   ${rows || '<p class="mute">Начните с темы или ссылки на YouTube.</p>'}
   <p id="emptySearch" hidden>Нет совпадений. <button class="text" data-do="resetList">Сбросить</button></p>`;
   filterFilms();
+  const strip=$(".filters");
+  strip.scrollLeft=filterOffset;
+  strip.onscroll=()=>{filterOffset=strip.scrollLeft};
+  if(lastFilm){
+    const card=Array.from(document.querySelectorAll(".film")).find(b=>b.dataset.v===lastFilm);
+    lastFilm="";
+    if(card && !card.hidden){
+      card.focus({preventScroll:true});
+      card.scrollIntoView({block:"center"});
+    }
+  }
   if(focus){$("#filmSearch").focus({preventScroll:true});$("#filmSearch").setSelectionRange(pos,pos)}
 }
 const cap = s => { s = String(s || ""); return s.charAt(0).toUpperCase() + s.slice(1); };
@@ -359,6 +371,7 @@ const foot = (t, cls = "") => `<div class="row"><button type="button" class="qui
 const ask = (title, text, yes, fn) => sheet(`<h2>${title}</h2><p>${text}</p>${foot(yes)}`, fn);
 
 function login() {
+  filmDraft=null; listQuery=""; listFilter="all"; lastFilm="";
   clearTimeout(timer); seq++; P = null; drawn = "";
   for (const d of ["#sheet", "#viewer"]) if ($(d).open) $(d).close();
   $("#tabs").hidden = true; $("#head").innerHTML = "<h1>Steppe Studio</h1>";
@@ -368,15 +381,32 @@ function login() {
     try { await api("mobile/login", "POST", {user: f.get("user"), password: f.get("password")}); hush(); await show(); shared(); syncPush(); } catch (x) { toast(x.message); b.disabled = false; }
   };
 }
+let filmDraft = null;
 function newFilm(url = "", title = "") {
-  sheet(`<h2>Новый ролик</h2><label>Ссылка на ролик-образец<input name="url" type="url" inputmode="url" placeholder="https://youtu.be/…" value="${esc(url)}"></label>
+  const sharedLink = !!url;
+  const draft = sharedLink ? null : filmDraft;
+  if (draft) { url=draft.url; title=draft.name; }
+  sheet(`<h2>Новый ролик</h2>
+  ${sharedLink ? "" : '<p class="mute">Черновик остаётся до перезагрузки страницы.</p>'}
+  <label>Ссылка на ролик-образец<input name="url" type="url" inputmode="url" placeholder="https://youtu.be/…" value="${esc(url)}"></label>
   <label>Название<input name="name" maxlength="120" value="${esc(title)}" placeholder="Битва на Калке"></label>
-  <label>Что искать на YouTube, если ссылки нет<input name="query" maxlength="200" placeholder="Battle of Kalka 1223"></label>${foot("Создать")}`, async f => {
+  <label>Что искать на YouTube, если ссылки нет<input name="query" maxlength="200" value="${esc(draft?.query)}" placeholder="Battle of Kalka 1223"></label>
+  ${sharedLink ? "" : '<button type="button" class="text" data-do="discardFilm">Очистить поля</button>'}
+  ${foot("Создать")}`, async f => {
     const u = f.get("url").trim(), name = f.get("name").trim(), query = f.get("query").trim();
     if (!u && !(name && query)) { toast("Вставьте ссылку или заполните название и запрос"); return false; }
     const p = u ? await api("take", "POST", {url: u, title: name}) : await api("projects", "POST", {name, query});
+    if (!sharedLink) filmDraft=null;
+    listFilter="all"; listQuery=""; lastFilm="";
     $("#sheet").close(); location.hash = p.id;
   });
+  const form=$("#sheet form");
+  if (!sharedLink) form.oninput=()=>{
+    const values=Object.fromEntries(new FormData(form));
+    filmDraft=Object.values(values).some(v=>v.trim()) ? values : null;
+    const label=$('[data-do="new"]');
+    if(label) label.textContent=filmDraft?"Продолжить черновик":"＋ Новый ролик";
+  };
 }
 function launch() {
   const o = P.auto || {}, langs = o.langs || ["en"], paid = CFG.image_usd > 0;
@@ -484,9 +514,14 @@ async function copy(t) {
 
 /* ---------- нажатия ---------- */
 const DO = {
+  discardFilm: (_,b)=>{
+    const form=b.form;
+    for(const field of form.querySelectorAll("input")) field.value="";
+    form.oninput(); form.elements.url.focus();
+  },
   listFilter: v=>{listFilter=v;filterFilms()},
   resetList: ()=>{listFilter="all";listQuery="";$("#filmSearch").value="";filterFilms()},
-  home: () => { location.hash = ""; }, retry: show, open: v => { location.hash = v; }, tab: go, "new": () => newFilm(), launch,
+  home: () => { location.hash = ""; }, retry: show, open: v => { lastFilm=v; filterOffset=$(".filters").scrollLeft; location.hash = v; }, tab: go, "new": () => newFilm(), launch,
   stop: () => ask("Остановить команду?", "Рисование прервётся на текущем кадре, остальные этапы дойдут до конца. Готовое сохранится, потом можно продолжить.", "Остановить", () => post("autopilot/stop")),
   publish, titles, coverText, more,
   cover: async i => { await api(`projects/${P.id}/covers/${tubeLang()}/${i}`, "PUT", {}); await load(); },
@@ -548,3 +583,4 @@ if ("serviceWorker" in navigator) {
   });
 }
 show().then(() => { shared(); if (!$("#login")) syncPush(); });
+
