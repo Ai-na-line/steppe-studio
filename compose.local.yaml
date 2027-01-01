@@ -1,0 +1,17 @@
+# Isolated local evaluation. The production stack is not used.
+name: steppe-preview
+services:
+  studio:
+    build: .
+    ports:
+      - "127.0.0.1:${PREVIEW_PORT:-8090}:8080"
+    environment:
+      ADMIN_USER: admin
+      ADMIN_PASS: ${PREVIEW_PASSWORD:?Set PREVIEW_PASSWORD before starting the preview}
+      STUDIO_URL: http://127.0.0.1:${PREVIEW_PORT:-8090}
+      HERMES_URL: http://127.0.0.1:8642
+      DATA_DIR: /data
+    volumes:
+      - preview:/data
+volumes:
+  preview: {}

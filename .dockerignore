@@ -1,0 +1,12 @@
+.git
+**/.env
+**/.env.*
+**/*.env
+**/client_secret*.json
+**/*credentials*.json
+**/*.pem
+**/*.key
+**/.venv
+**/__pycache__
+**/.pytest_cache
+data/
