@@ -1,7 +1,7 @@
 "use strict";
 /* Steppe Studio на телефоне: пульт к студии. Вся работа идёт на сервере, здесь только просмотр и решения. */
 const STAGES = [["search", "Поиск"], ["summary", "Сводка"], ["script", "Сценарий"], ["images", "Кадры"], ["scenes", "Анимация"], ["voice", "Озвучка"], ["montage", "Монтаж"]];
-const TABS = [["now", "Ход", "M4 6h16M4 12h16M4 18h10"], ["script", "Сценарий", "M6 3h9l4 4v14H6zM9 11h7M9 15h7"], ["frames", "Кадры", "M3 5h18v14H3zM3 16l5-5 4 4 3-3 6 5"], ["video", "Видео", "M7 4l13 8-13 8z"]];
+const TABS = [["now", "Обзор", "M4 6h16M4 12h16M4 18h10"], ["script", "Сценарий", "M6 3h9l4 4v14H6zM9 11h7M9 15h7"], ["frames", "Кадры", "M3 5h18v14H3zM3 16l5-5 4 4 3-3 6 5"], ["video", "Видео", "M7 4l13 8-13 8z"]];
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
 const svg = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
@@ -98,17 +98,72 @@ function draw() {
 }
 
 /* ---------- список ---------- */
+let lastFilm="", filterOffset=0;
+let listFilter = "all", listQuery = "";
+function bucket(p) {
+  const a = p.autopilot?.state, s = Object.values(p.status || {}).map(x=>x.state);
+  if (["waiting","error"].includes(a) || s.some(v=>v==="error"||v==="waiting")) return "review";
+  if (a==="running" || p.running?.length || s.includes("running")) return "active";
+  return p.status?.montage?.state==="done" ? "ready" : "draft";
+}
+function filterFilms(){
+  const query=listQuery.trim().toLocaleLowerCase("ru");
+  let visible=0;
+  for(const row of document.querySelectorAll(".film")){
+    row.hidden=(listFilter!=="all" && row.dataset.group!==listFilter) ||
+      !row.querySelector("b").textContent.toLocaleLowerCase("ru").includes(query);
+    if(!row.hidden) visible++;
+  }
+  $("#emptySearch").hidden=!!visible || !LIST.length;
+  for (const b of document.querySelectorAll(".filters button")) b.setAttribute("aria-pressed",String(b.dataset.v===listFilter));
+}
+document.addEventListener("input",e=>{
+  if(e.target.id==="filmSearch"){listQuery=e.target.value;filterFilms()}
+});
+const panorama=`<svg viewBox="0 0 900 240" preserveAspectRatio="xMaxYMid slice" aria-hidden="true"><defs>
+<linearGradient id="sky" x2="0" y2="1"><stop stop-color="#743d44"/><stop offset=".54" stop-color="#ff995b"/><stop offset="1" stop-color="#f7ba74"/></linearGradient>
+<radialGradient id="halo"><stop stop-color="#fff7bf" stop-opacity=".8"/><stop offset="1" stop-color="#ffa559" stop-opacity="0"/></radialGradient>
+</defs><path fill="url(#sky)" d="M0 0H900V240H0z"/><circle fill="url(#halo)" cx="688" cy="107" r="165"/><circle fill="#ffe1a0" cx="688" cy="107" r="58"/>
+<path fill="#ffc68c" opacity=".38" d="M350 76l162-7 83 4-125 3zM700 95l146-7 54 3-58 1zM479 92l110-7 44 2z"/>
+<path fill="#c56748" d="M0 140L390 70l55 30 49-6 38 14 25-7 42 16 44 4 23-10 28 4 44-18 25 6 51-26 27 9 59-36v190H0z"/>
+<path fill="#99483d" d="M0 148L320 82l110 16 76 20 65 3 60 21 94-10 81-28 40 2 54-21v155H0z"/>
+<path fill="#75383a" d="M0 166Q260 41 578 143T900 117V240H0z"/>
+<path fill="#522d34" d="M0 170Q420 211 641 162T900 122v118H0z"/>
+<path fill="#37252f" d="M0 127Q390 92 672 192L900 232V240H0z"/>
+<path fill="#201c24" d="M0 236Q349 254 630 202T900 170V240H0z"/>
+<g fill="none" stroke="#442529" stroke-width="2.4" stroke-linecap="round"><path d="M552 50q11-1 16 6 5-10 16-11m-62 20q7 0 11 4 3-6 11-7m49-29q6-1 9 3 4-5 9-5"/></g></svg>`;
 function drawList() {
   $("#tabs").hidden = true;
-  $("#head").innerHTML = `<h1>Steppe Studio</h1><button class="icon" data-do="menu" aria-label="Меню">${svg("M4 7h16M4 12h16M4 17h16")}</button>`;
-  const rank = p => (p.autopilot || {}).state == "waiting" ? 0 : (p.autopilot || {}).state == "running" ? 1 : 2;
+  $("#head").innerHTML = `<span class="brand" aria-hidden="true"></span><h1>Steppe Studio</h1><button class="icon" data-do="menu" aria-label="Меню">${svg("M4 7h16M4 12h16M4 17h16")}</button>`;
+  const rank = p => ["review","active","draft","ready"].indexOf(bucket(p));
   const rows = LIST.slice().sort((a, b) => rank(a) - rank(b)).map(p => {
     const st = STAGES.map(([k]) => ((p.status || {})[k] || {state: "todo"}).state), a = p.autopilot || {}, n = st.filter(s => s == "done").length;
     const run = STAGES.find((_, i) => st[i] == "running"), bad = STAGES.find((_, i) => st[i] == "error");
     const [cls, txt] = a.state == "waiting" ? ["you", cap(a.msg)] : a.state == "running" ? ["run", cap(a.msg)] : run ? ["run", run[1] + ": идёт работа"] : a.state == "error" ? ["bad", cap(a.msg)] : a.state == "stopped" ? ["", "Остановлено вами"] : bad ? ["bad", bad[1] + ": ошибка"] : ["", st[6] == "done" ? "Видео готово" : `Готово ${n} из 7 этапов`];
-    return `<button class="film" data-do="open" data-v="${p.id}"><b>${esc(p.name)}</b><span class="${cls}">${esc(txt)}${p.spent_usd ? ` · ${usd(p.spent_usd)}` : ""}</span><div class="bar" aria-hidden="true">${st.map(s => `<i class="${s}"></i>`).join("")}</div></button>`;
+    return `<button class="film" data-group="${bucket(p)}" data-do="open" data-v="${p.id}"><em>${n}/7</em><b>${esc(p.name)}</b><span class="${cls}">${esc(txt)}${p.spent_usd ? ` · ${usd(p.spent_usd)}` : ""}</span><div class="bar" aria-hidden="true">${st.map(s => `<i class="${s}"></i>`).join("")}</div></button>`;
   }).join("");
-  $("#main").innerHTML = `<button class="wide" data-do="new">Новый ролик</button>${rows || `<p class="mute">Роликов пока нет. Начните с темы или со ссылки на YouTube.</p>`}`;
+  const focus=document.activeElement?.id==="filmSearch", pos=focus?document.activeElement.selectionStart:0;
+  const count=k=>LIST.filter(p=>bucket(p)===k).length;
+  $("#main").innerHTML = `<section class="land">${panorama}<small>МОЯ СТУДИЯ</small>
+  <h2>${plural(LIST.length,"ролик","ролика","роликов")}</h2>
+  <button data-do="new">${filmDraft?"Продолжить черновик":"＋ Новый ролик"}</button></section>
+  <input type="search" id="filmSearch" placeholder="Поиск по названию" aria-label="Поиск по названию" value="${esc(listQuery)}">
+  <div class="filters">${[["all","Все"],["review","Проверить"],["active","В работе"],["ready","Готовы"],["draft","Черновики"]].map(([k,t])=>`<button data-do="listFilter" data-v="${k}">${t}${k==="all"?"":" "+count(k)}</button>`).join("")}</div>
+  ${rows || '<p class="mute">Начните с темы или ссылки на YouTube.</p>'}
+  <p id="emptySearch" hidden>Нет совпадений. <button class="text" data-do="resetList">Сбросить</button></p>`;
+  filterFilms();
+  const strip=$(".filters");
+  strip.scrollLeft=filterOffset;
+  strip.onscroll=()=>{filterOffset=strip.scrollLeft};
+  if(lastFilm){
+    const card=Array.from(document.querySelectorAll(".film")).find(b=>b.dataset.v===lastFilm);
+    lastFilm="";
+    if(card && !card.hidden){
+      card.focus({preventScroll:true});
+      card.scrollIntoView({block:"center"});
+    }
+  }
+  if(focus){$("#filmSearch").focus({preventScroll:true});$("#filmSearch").setSelectionRange(pos,pos)}
 }
 const cap = s => { s = String(s || ""); return s.charAt(0).toUpperCase() + s.slice(1); };
 
@@ -138,7 +193,7 @@ function vNow() {
   } else if (P.outputs.length) { title = P.youtube && P.youtube.id ? "Ролик на YouTube" : "Ролик готов"; buttons = `<button data-do="tab" data-v="video">Смотреть видео</button><button class="quiet" data-do="launch">Доделать недостающее</button>`; }
   else { title = "Команда готова начать"; note = P.video ? "Образец: " + (P.video.title || P.video.url) : "Образец команда найдёт на YouTube сама."; buttons = start("Запустить команду"); }
   return `<section class="now ${cls}"><strong>${title}</strong>${note ? `<p>${esc(note)}</p>` : ""}<div class="mute">Потрачено ${usd(P.spent_usd)}</div>${buttons ? `<div class="row">${buttons}</div>` : ""}</section>
-  <h2>Этапы</h2><ul class="steps">${STAGES.map(([k, t]) => `<li class="${S[k].state}"><span>${t}</span><span class="mute">${esc(S[k].msg || ({todo: "ещё не начат", done: "готово", running: "идёт работа", error: "ошибка", waiting: "ждёт"})[S[k].state])}</span></li>`).join("")}</ul>
+  <h2 class="stageTitle">Этапы <span>${STAGES.filter(([k])=>S[k].state==="done").length} / 7</span></h2><ul class="steps">${STAGES.map(([k, t]) => `<li class="${S[k].state}"><span>${t}</span><span class="mute">${esc(S[k].msg || ({todo: "ещё не начат", done: "готово", running: "идёт работа", error: "ошибка", waiting: "ждёт"})[S[k].state])}</span></li>`).join("")}</ul>
   <details id="log" ${logOpen ? "open" : ""}><summary>Журнал</summary><pre>${esc((P.log || []).slice().reverse().join("\n")) || "Пока пусто"}</pre></details>
   <button class="text err" data-do="remove">Удалить ролик</button>`;
 }
@@ -316,6 +371,7 @@ const foot = (t, cls = "") => `<div class="row"><button type="button" class="qui
 const ask = (title, text, yes, fn) => sheet(`<h2>${title}</h2><p>${text}</p>${foot(yes)}`, fn);
 
 function login() {
+  filmDraft=null; listQuery=""; listFilter="all"; lastFilm="";
   clearTimeout(timer); seq++; P = null; drawn = "";
   for (const d of ["#sheet", "#viewer"]) if ($(d).open) $(d).close();
   $("#tabs").hidden = true; $("#head").innerHTML = "<h1>Steppe Studio</h1>";
@@ -325,15 +381,32 @@ function login() {
     try { await api("mobile/login", "POST", {user: f.get("user"), password: f.get("password")}); hush(); await show(); shared(); syncPush(); } catch (x) { toast(x.message); b.disabled = false; }
   };
 }
+let filmDraft = null;
 function newFilm(url = "", title = "") {
-  sheet(`<h2>Новый ролик</h2><label>Ссылка на ролик-образец<input name="url" type="url" inputmode="url" placeholder="https://youtu.be/…" value="${esc(url)}"></label>
+  const sharedLink = !!url;
+  const draft = sharedLink ? null : filmDraft;
+  if (draft) { url=draft.url; title=draft.name; }
+  sheet(`<h2>Новый ролик</h2>
+  ${sharedLink ? "" : '<p class="mute">Черновик остаётся до перезагрузки страницы.</p>'}
+  <label>Ссылка на ролик-образец<input name="url" type="url" inputmode="url" placeholder="https://youtu.be/…" value="${esc(url)}"></label>
   <label>Название<input name="name" maxlength="120" value="${esc(title)}" placeholder="Битва на Калке"></label>
-  <label>Что искать на YouTube, если ссылки нет<input name="query" maxlength="200" placeholder="Battle of Kalka 1223"></label>${foot("Создать")}`, async f => {
+  <label>Что искать на YouTube, если ссылки нет<input name="query" maxlength="200" value="${esc(draft?.query)}" placeholder="Battle of Kalka 1223"></label>
+  ${sharedLink ? "" : '<button type="button" class="text" data-do="discardFilm">Очистить поля</button>'}
+  ${foot("Создать")}`, async f => {
     const u = f.get("url").trim(), name = f.get("name").trim(), query = f.get("query").trim();
     if (!u && !(name && query)) { toast("Вставьте ссылку или заполните название и запрос"); return false; }
     const p = u ? await api("take", "POST", {url: u, title: name}) : await api("projects", "POST", {name, query});
+    if (!sharedLink) filmDraft=null;
+    listFilter="all"; listQuery=""; lastFilm="";
     $("#sheet").close(); location.hash = p.id;
   });
+  const form=$("#sheet form");
+  if (!sharedLink) form.oninput=()=>{
+    const values=Object.fromEntries(new FormData(form));
+    filmDraft=Object.values(values).some(v=>v.trim()) ? values : null;
+    const label=$('[data-do="new"]');
+    if(label) label.textContent=filmDraft?"Продолжить черновик":"＋ Новый ролик";
+  };
 }
 function launch() {
   const o = P.auto || {}, langs = o.langs || ["en"], paid = CFG.image_usd > 0;
@@ -441,7 +514,14 @@ async function copy(t) {
 
 /* ---------- нажатия ---------- */
 const DO = {
-  home: () => { location.hash = ""; }, retry: show, open: v => { location.hash = v; }, tab: go, "new": () => newFilm(), launch,
+  discardFilm: (_,b)=>{
+    const form=b.form;
+    for(const field of form.querySelectorAll("input")) field.value="";
+    form.oninput(); form.elements.url.focus();
+  },
+  listFilter: v=>{listFilter=v;filterFilms()},
+  resetList: ()=>{listFilter="all";listQuery="";$("#filmSearch").value="";filterFilms()},
+  home: () => { location.hash = ""; }, retry: show, open: v => { lastFilm=v; filterOffset=$(".filters").scrollLeft; location.hash = v; }, tab: go, "new": () => newFilm(), launch,
   stop: () => ask("Остановить команду?", "Рисование прервётся на текущем кадре, остальные этапы дойдут до конца. Готовое сохранится, потом можно продолжить.", "Остановить", () => post("autopilot/stop")),
   publish, titles, coverText, more,
   cover: async i => { await api(`projects/${P.id}/covers/${tubeLang()}/${i}`, "PUT", {}); await load(); },
@@ -503,3 +583,4 @@ if ("serviceWorker" in navigator) {
   });
 }
 show().then(() => { shared(); if (!$("#login")) syncPush(); });
+
